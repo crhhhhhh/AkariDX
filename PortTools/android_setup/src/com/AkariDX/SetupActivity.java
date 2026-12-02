@@ -553,11 +553,19 @@ public class SetupActivity extends Activity {
         });
 
         TextView tvCredit = new TextView(this);
-        tvCredit.setText("AkariDX · @Roxycrhhh · B站 UID: 675277794");
-        tvCredit.setTextColor(Color.parseColor("#64748B"));
-        tvCredit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvCredit.setText("AkariDX · @Roxycrhhh · 点击访问 B站主页 (675277794) ›");
+        tvCredit.setTextColor(Color.parseColor("#38BDF8"));
+        tvCredit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tvCredit.setGravity(Gravity.CENTER);
-        tvCredit.setPadding(0, dp(14), 0, dp(4));
+        tvCredit.setPadding(0, dp(14), 0, dp(6));
+        tvCredit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://space.bilibili.com/675277794")));
+                } catch (Throwable ignored) {}
+            }
+        });
         col.addView(tvCredit, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
