@@ -148,6 +148,17 @@ namespace OngekiAndroidShim
         private Texture2D _texSectionCard;
         private Texture2D _texStatusBadge;
         private Texture2D _texSidebarBg;
+        private AndroidJavaClass _mouseBridge;
+        private bool _mouseBridgeInstalled;
+        private bool _mouseCaptureAllowed = true;
+        private int _mouseEventCountCached;
+        private bool _mouseCapturedCached;
+        private float _nextMouseStatPoll;
+        private AndroidJavaClass _usbHidBridge;
+        private bool _usbHidInited;
+        private bool _usbHidConnected;
+        private string _usbHidStatus = "未连接 USB 直连手台";
+        private int _usbHidPackets;
         private Texture2D _texInputBox;
         private Texture2D _texHeaderGrad;
         private Texture2D _texModalBanner;
@@ -1367,6 +1378,7 @@ namespace OngekiAndroidShim
                 }
             }
             UpdateNfcOnDemand();
+            UpdateHardwareBridgeStates();
             if (_showSettings) UpdateSettingsTouchScroll();
         }
 
@@ -1640,17 +1652,237 @@ namespace OngekiAndroidShim
             if (OngekiSettings.KeyLeverCenter != KeyCode.None && Input.GetKeyDown(OngekiSettings.KeyLeverCenter))
                 LeverValue = 0.0f;
 
-            // Optional External USB/Bluetooth Mouse Lever Control
-            if (OngekiSettings.MouseLeverEnabled && Input.touchCount == 0 && Input.mousePresent)
+            // External USB / Bluetooth Mouse & Simulated KB+Mouse Arcade Controller Lever
+            UpdateNativeMouseLever(sw);
+        }
+
+        private void EnsureMouseLeverBridge()
+        {
+            if (_mouseBridgeInstalled) return;
+            _mouseBridgeInstalled = true;
+            if (Application.platform != RuntimePlatform.Android) return;
+            try
+            {
+                _mouseBridge = new AndroidJavaClass("com.AkariDX.MouseLeverBridge");
+                using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                {
+                    AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
+                    if (act != null)
+                        _mouseBridge.CallStatic("install", act);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[AkariDX] MouseLeverBridge init warning: " + ex.Message);
+                _mouseBridge = null;
+            }
+        }
+
+        private void EnsureUsbHidBridge(bool autoProbe)
+        {
+            if (Application.platform != RuntimePlatform.Android) return;
+            if (_usbHidBridge == null && !_usbHidInited)
+            {
+                _usbHidInited = true;
+                try
+                {
+                    _usbHidBridge = new AndroidJavaClass("com.AkariDX.UsbHidControllerBridge");
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[AkariDX] UsbHidControllerBridge init warning: " + ex.Message);
+                    _usbHidBridge = null;
+                }
+            }
+            if (autoProbe && _usbHidBridge != null)
+            {
+                try
+                {
+                    using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                    {
+                        AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
+                        if (act != null)
+                            _usbHidBridge.CallStatic("autoConnectKnown", act);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private void TriggerManualUsbHidConnect()
+        {
+            EnsureUsbHidBridge(false);
+            if (_usbHidBridge == null) { ShowToast("USB HID 桥接不可用"); return; }
+            try
+            {
+                using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                {
+                    AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
+                    if (act != null)
+                        _usbHidBridge.CallStatic("manualConnectAny", act);
+                }
+                _nextMouseStatPoll = 0f;
+            }
+            catch (Exception ex) { ShowToast("USB 扫描失败: " + ex.Message); }
+        }
+
+        private void TriggerUsbHidDisconnect()
+        {
+            if (_usbHidBridge == null) return;
+            try
+            {
+                _usbHidBridge.CallStatic("disconnect");
+                _usbHidConnected = false;
+                _usbHidPackets = 0;
+                _usbHidStatus = "已断开 USB 直连";
+            }
+            catch { }
+        }
+
+        private void UpdateHardwareBridgeStates()
+        {
+            if (Application.platform != RuntimePlatform.Android) return;
+            if (!_mouseBridgeInstalled) EnsureMouseLeverBridge();
+            if (!_usbHidInited) EnsureUsbHidBridge(true);
+
+            if (_mouseBridge != null)
+            {
+                bool wantCapture = OngekiSettings.MouseLeverEnabled && !_showSettings && !_showTopMenu && !_usbHidConnected;
+                if (wantCapture != _mouseCaptureAllowed)
+                {
+                    _mouseCaptureAllowed = wantCapture;
+                    try
+                    {
+                        using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                        {
+                            AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
+                            if (act != null)
+                                _mouseBridge.CallStatic("setCaptureAllowed", act, wantCapture);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            if (_usbHidBridge != null)
+            {
+                try { _usbHidConnected = _usbHidBridge.CallStatic<bool>("isConnected"); }
+                catch { _usbHidConnected = false; }
+
+                // Allow rebinding keys directly from USB HID controller
+                if (_showSettings && _rebindingSlot >= 0 && _usbHidConnected)
+                {
+                    try
+                    {
+                        int pressed = _usbHidBridge.CallStatic<int>("consumeLastPressedKey");
+                        if (pressed > 0)
+                        {
+                            KeyCode kc = (KeyCode)pressed;
+                            if (kc == KeyCode.Escape)
+                            {
+                                _rebindingSlot = -1;
+                                ShowToast("已取消键位录制");
+                            }
+                            else
+                            {
+                                SetKeyBySlot(_rebindingSlot, kc);
+                                OngekiSettings.SaveToDisk(false);
+                                ShowToast("已绑定 " + KeySlotNames[_rebindingSlot] + " -> " + kc);
+                                _rebindingSlot = -1;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            if (_showSettings && _settingsTab == 1 && Time.realtimeSinceStartup >= _nextMouseStatPoll)
+            {
+                _nextMouseStatPoll = Time.realtimeSinceStartup + 0.25f;
+                if (_mouseBridge != null)
+                {
+                    try
+                    {
+                        _mouseEventCountCached = _mouseBridge.CallStatic<int>("getEventCount");
+                        _mouseCapturedCached = _mouseBridge.CallStatic<bool>("isPointerCaptured");
+                    }
+                    catch { }
+                }
+                if (_usbHidBridge != null)
+                {
+                    try
+                    {
+                        _usbHidStatus = _usbHidBridge.CallStatic<string>("getStatusText") ?? "未连接";
+                        _usbHidPackets = _usbHidBridge.CallStatic<int>("getPacketCount");
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void UpdateNativeMouseLever(float sw)
+        {
+            if (Application.platform == RuntimePlatform.Android)
+            {
+                float sign = OngekiSettings.LeverInvert ? -1.0f : 1.0f;
+
+                // 1. Direct USB HID Controller (Yuancon ONGEKI Lite, composite KB+Mouse, HID Joystick)
+                if (_usbHidConnected && _usbHidBridge != null)
+                {
+                    try
+                    {
+                        if (_usbHidBridge.CallStatic<bool>("hasAbsLever"))
+                        {
+                            float ax = _usbHidBridge.CallStatic<float>("getAbsLever");
+                            LeverValue = Mathf.Clamp(ax * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                            return;
+                        }
+                        float udx = _usbHidBridge.CallStatic<float>("consumeDeltaX");
+                        if (udx != 0.0f)
+                        {
+                            LeverValue = Mathf.Clamp(LeverValue + (udx / 320.0f) * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                            return;
+                        }
+                    }
+                    catch { }
+                }
+
+                // 2. Standard Android USB / Bluetooth Mouse & Gamepad Joystick
+                if (_mouseBridge != null && OngekiSettings.MouseLeverEnabled)
+                {
+                    try
+                    {
+                        float mdx = _mouseBridge.CallStatic<float>("consumeDeltaX");
+                        if (mdx != 0.0f)
+                        {
+                            LeverValue = Mathf.Clamp(LeverValue + (mdx / 320.0f) * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                        }
+                        else if (_mouseBridge.CallStatic<bool>("isJoystickActive"))
+                        {
+                            float jx = _mouseBridge.CallStatic<float>("getJoystickX");
+                            LeverValue = Mathf.Clamp(jx * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            else if (OngekiSettings.MouseLeverEnabled && Input.touchCount == 0 && Input.mousePresent)
             {
                 float mx = Mathf.Clamp01(Input.mousePosition.x / sw);
                 LeverValue = Mathf.Clamp((mx * 2.0f - 1.0f) * OngekiSettings.LeverSensitivity, -1.0f, 1.0f);
             }
         }
 
-        private static bool IsKeyHeld(KeyCode kc)
+        private bool IsKeyHeld(KeyCode kc)
         {
-            return kc != KeyCode.None && Input.GetKey(kc);
+            if (kc == KeyCode.None) return false;
+            if (Input.GetKey(kc)) return true;
+            if (_usbHidConnected && _usbHidBridge != null)
+            {
+                try { return _usbHidBridge.CallStatic<bool>("isUnityKeyHeld", (int)kc); }
+                catch { }
+            }
+            return false;
         }
 
         private void PulseButton(string id, float durationSec)
@@ -2397,7 +2629,7 @@ namespace OngekiAndroidShim
             // Compute scrollable height per tab
             float totalH = 1200f;
             if (_settingsTab == 0) totalH = 17.5f * (rowH + gap) + 120f;
-            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 6.5f) * (rowH + gap) + 100f;
+            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 11.2f) * (rowH + gap) + 120f;
             else if (_settingsTab == 2) totalH = 16.5f * (rowH + gap) + 140f;
             else if (_settingsTab == 3) totalH = 18.5f * (rowH + gap) + 160f;
             else if (_settingsTab == 4) totalH = (19 + ModLoader.Entries.Count) * (rowH + gap) + 200f;
@@ -2532,7 +2764,28 @@ namespace OngekiAndroidShim
             }
             else if (_settingsTab == 1)
             {
-                // ---- TAB 1: EXTERNAL KEYBOARD BINDINGS ----
+                // ---- TAB 1: USB ARCADE CONTROLLER & EXTERNAL KEYBOARD ----
+                float usbCardH = cardPad * 2f + rowH * 0.95f + rowH * 2.85f + gap * 2.2f;
+                DrawCardFrame(0, y, innerW, usbCardH, rowH, "USB 手台直连 (源控 Lite / 通用复合 HID)", cPink);
+                float ucy = y + cardPad + rowH * 0.95f;
+                GUI.Box(new Rect(cardPad, ucy, cardInnerW, rowH * 0.96f), GUIContent.none, _cachedStatusBadgeStyle);
+                float uDotSz = Mathf.Clamp(rowH * 0.25f, 10f, 18f);
+                Color uPrevC = GUI.color;
+                GUI.color = _usbHidConnected ? cMint : cGold;
+                GUI.DrawTexture(new Rect(cardPad + 14f, ucy + (rowH * 0.96f - uDotSz) * 0.5f, uDotSz, uDotSz), _texDot);
+                GUI.color = uPrevC;
+                GUI.Label(new Rect(cardPad + 24f + uDotSz, ucy, cardInnerW - 36f - uDotSz, rowH * 0.96f),
+                    _usbHidConnected ? (_usbHidStatus + " (包: " + _usbHidPackets + ")") : _usbHidStatus, labelStyle);
+                ucy += rowH + gap * 0.6f;
+                GUI.Label(new Rect(cardPad, ucy, cardInnerW, rowH * 0.72f),
+                    "支持源控 Lite 等单接口复合键鼠手台 1000Hz 直读（不影响普通蓝牙/USB 键鼠使用）", subLabelStyle);
+                ucy += rowH * 0.76f + gap * 0.5f;
+                if (GUI.Button(new Rect(cardPad, ucy, cardInnerW * 0.56f, rowH), "扫描并直连 USB 手台 (HID)", _cachedActionCyanStyle))
+                    TriggerManualUsbHidConnect();
+                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.59f, ucy, cardInnerW * 0.41f, rowH), "断开 USB 直连", bStyle))
+                    TriggerUsbHidDisconnect();
+                y += usbCardH + gap;
+
                 float kbCardH = cardPad * 2f + rowH * 1.85f + KeySlotNames.Length * (rowH + 6f);
                 DrawCardFrame(0, y, innerW, kbCardH, rowH, "外接蓝牙/USB 键盘映射", cCyan);
                 float cy = y + cardPad + rowH * 0.92f;
@@ -2564,8 +2817,8 @@ namespace OngekiAndroidShim
                 }
                 y += kbCardH + gap;
 
-                float kmCardH = cardPad * 2f + rowH * 0.95f + rowH * 3.1f + gap * 2f;
-                DrawCardFrame(0, y, innerW, kmCardH, rowH, "键盘摇杆与外接鼠标", cMint);
+                float kmCardH = cardPad * 2f + rowH * 0.95f + rowH * 3.85f + gap * 3f;
+                DrawCardFrame(0, y, innerW, kmCardH, rowH, "键盘摇杆与外接鼠标 / 键鼠手台", cMint);
                 cy = y + cardPad + rowH * 0.95f;
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
                     string.Format("键盘摇杆移动速度: {0:F1}x", OngekiSettings.KeyLeverSpeed),
@@ -2573,13 +2826,20 @@ namespace OngekiAndroidShim
                     delegate { OngekiSettings.KeyLeverSpeed = Mathf.Clamp(OngekiSettings.KeyLeverSpeed - 0.2f, 0.6f, 5.0f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.KeyLeverSpeed = Mathf.Clamp(OngekiSettings.KeyLeverSpeed + 0.2f, 0.6f, 5.0f); OngekiSettings.SaveToDisk(false); }) + gap;
 
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "外接鼠标控制摇杆 (USB/蓝牙鼠标)",
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "外接鼠标 / 模拟键鼠手台摇杆 (原生无边界捕获)",
                     OngekiSettings.MouseLeverEnabled, OngekiSettings.MouseLeverEnabled ? "已开启" : "已关闭"))
                 {
                     OngekiSettings.MouseLeverEnabled = !OngekiSettings.MouseLeverEnabled;
                     OngekiSettings.SaveToDisk(false);
                 }
-                cy += rowH + gap;
+                cy += rowH + gap * 0.6f;
+
+                string mStat = (_mouseEventCountCached > 0)
+                    ? string.Format("摇杆信号: 已检测到移动 ({0} 次{1}) · 可在「触控/手感」调节灵敏度与反转",
+                        _mouseEventCountCached, _mouseCapturedCached ? " / 原始相对位移已捕获" : "")
+                    : "摇杆信号: 等待手台/鼠标移动...（拨动摇杆后自动启用无边界捕获）";
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), mStat, subLabelStyle);
+                cy += rowH * 0.75f + gap * 0.8f;
 
                 if (GUI.Button(new Rect(cardPad, cy, cardInnerW * 0.52f, rowH), "恢复默认键位 (ASDF / JKL;)", _cachedCloseBtnStyle))
                 {

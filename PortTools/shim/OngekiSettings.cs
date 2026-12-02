@@ -46,7 +46,7 @@ namespace OngekiAndroidShim
         public static float LeverHeight = 0.08f;      // 0.05 .. 0.13
         public static float KeyOverlapMargin = 0.018f; // 0.000 .. 0.035 (seam overlap -> press between 2 keys triggers BOTH!)
         public static float TopSafeMargin = 0.00f;    // 0.00 .. 0.06 (for notch / punch-hole phones)
-        public static bool MouseLeverEnabled = false;
+        public static bool MouseLeverEnabled = true;
 
         // ---- System ----
         public static int TargetFps = 60; // 60 (matches Ongeki 60Hz NotesManager chart pacing!), 90, 120, 0 (unlimited)
