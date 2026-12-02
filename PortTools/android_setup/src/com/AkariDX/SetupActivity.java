@@ -329,7 +329,7 @@ public class SetupActivity extends Activity {
             c.drawText("AkariDX", padX, 36f * density, pTitle);
             c.drawText("资源导入向导 · 导入完成后下次直进游戏", padX, 58f * density, pSub);
 
-            String[] badges = new String[] { "Ver. 1.50", "NFC 实体刷卡", "横竖屏双模式" };
+            String[] badges = new String[] { "Ver. 1.50", "@Roxycrhhh", "B站 675277794" };
             float bx = padX;
             float by = 72f * density;
             float bh = 22f * density;
@@ -551,6 +551,15 @@ public class SetupActivity extends Activity {
                 launchUnity();
             }
         });
+
+        TextView tvCredit = new TextView(this);
+        tvCredit.setText("AkariDX · @Roxycrhhh · B站 UID: 675277794");
+        tvCredit.setTextColor(Color.parseColor("#64748B"));
+        tvCredit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvCredit.setGravity(Gravity.CENTER);
+        tvCredit.setPadding(0, dp(14), 0, dp(4));
+        col.addView(tvCredit, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(scroll);
     }

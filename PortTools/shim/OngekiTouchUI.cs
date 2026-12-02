@@ -2598,8 +2598,19 @@ namespace OngekiAndroidShim
                     }
                 }
 
-                // Bottom-left Save & Close pill
+                // Bottom-left author credit badge + Save & Close pill
                 float closeH = rowH * 1.15f;
+                float creditH = baseFont * 2.55f;
+                float creditY = sideRect.yMax - closeH - creditH - 22f;
+                if (creditY > navY + 5f * (navH + 8f) + 6f)
+                {
+                    Rect credRect = new Rect(sideRect.x + 10f, creditY, sideRect.width - 20f, creditH);
+                    GUI.Box(credRect, GUIContent.none, _cachedStatusBadgeStyle);
+                    GUI.Label(new Rect(credRect.x + 12f, credRect.y + 4f, credRect.width - 24f, creditH * 0.48f),
+                        "@Roxycrhhh", _cachedSubTitleStyle);
+                    GUI.Label(new Rect(credRect.x + 12f, credRect.y + creditH * 0.48f, credRect.width - 24f, creditH * 0.44f),
+                        "B站: 675277794", subLabelStyle);
+                }
                 if (GUI.Button(new Rect(sideRect.x + 10f, sideRect.yMax - closeH - 12f, sideRect.width - 20f, closeH),
                     "保存并关闭", _cachedCloseBtnStyle))
                 {
@@ -2648,7 +2659,7 @@ namespace OngekiAndroidShim
                 GUI.Label(new Rect(panelX + 20f, panelY + 10f, panelW - closeW - 44f, headerH * 0.52f),
                     "AkariDX", _cachedTitleStyle);
                 GUI.Label(new Rect(panelX + 22f, panelY + 8f + headerH * 0.48f, panelW - closeW - 44f, headerH * 0.36f),
-                    "Android · Ver. 1.50", _cachedSubTitleStyle);
+                    "Ver.1.50 · @Roxycrhhh · B站 675277794", _cachedSubTitleStyle);
 
                 if (GUI.Button(new Rect(panelX + panelW - closeW - 16f, panelY + 5f + (headerH - closeH) * 0.46f, closeW, closeH),
                     "保存并关闭", _cachedCloseBtnStyle))
