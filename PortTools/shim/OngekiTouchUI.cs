@@ -248,7 +248,7 @@ namespace OngekiAndroidShim
             ModLoader.Initialize();
             Debug.Log("[OngekiDX] AutoInit! activeScene=" + UnityEngine.SceneManagement.SceneManager.GetActiveScene().name +
                 " scenesInBuild=" + UnityEngine.SceneManagement.SceneManager.sceneCountInBuildSettings +
-                " obbExists=" + File.Exists("/sdcard/Android/obb/com.OngekiDX/main.1.com.OngekiDX.obb") +
+                " obbExists=" + File.Exists("/sdcard/Android/obb/com.AkariDX/main.1.com.AkariDX.obb") +
                 " sdRootExists=" + Directory.Exists(PathRedirect.RootPath));
             OngekiSettings.ApplyOrientation();
             Application.runInBackground = false;
@@ -909,7 +909,7 @@ namespace OngekiAndroidShim
             {
                 using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (AndroidJavaClass bridge = new AndroidJavaClass("com.OngekiDX.NfcAimeBridge"))
+                using (AndroidJavaClass bridge = new AndroidJavaClass("com.AkariDX.NfcAimeBridge"))
                 {
                     if (act != null)
                     {
@@ -952,7 +952,7 @@ namespace OngekiAndroidShim
             {
                 using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                 using (AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity"))
-                using (AndroidJavaClass bridge = new AndroidJavaClass("com.OngekiDX.NfcAimeBridge"))
+                using (AndroidJavaClass bridge = new AndroidJavaClass("com.AkariDX.NfcAimeBridge"))
                 {
                     if (act == null) return;
                     if (active)
@@ -981,7 +981,7 @@ namespace OngekiAndroidShim
             if (!_nfcReaderActive) return null;
             try
             {
-                using (AndroidJavaClass bridge = new AndroidJavaClass("com.OngekiDX.NfcAimeBridge"))
+                using (AndroidJavaClass bridge = new AndroidJavaClass("com.AkariDX.NfcAimeBridge"))
                 {
                     return bridge.CallStatic<string>("pollLastScan");
                 }
@@ -3025,7 +3025,7 @@ namespace OngekiAndroidShim
                 using (AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (AndroidJavaObject intent = new AndroidJavaObject("android.content.Intent"))
                 {
-                    intent.Call<AndroidJavaObject>("setClassName", act, "com.OngekiDX.SetupActivity");
+                    intent.Call<AndroidJavaObject>("setClassName", act, "com.AkariDX.SetupActivity");
                     intent.Call<AndroidJavaObject>("putExtra", "force_setup", true);
                     act.Call("startActivity", intent);
                 }

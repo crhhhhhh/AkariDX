@@ -1,4 +1,4 @@
-package com.OngekiDX;
+package com.AkariDX;
 
 import android.app.Activity;
 import android.content.Context;

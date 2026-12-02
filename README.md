@@ -95,8 +95,8 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
 ```
 
 全部跑完后会得到 3 样东西：
-1. `PortTools\build\out\AkariDX.apk`（已内置原创 AkariDX 图标与应用名）
-2. `PortTools\build\out\main.1.com.OngekiDX.obb`（核心场景 OBB）
+1. `PortTools\build\out\AkariDX.apk`（包名 `com.AkariDX`，已内置原创 AkariDX 全密度图标与应用名）
+2. `PortTools\build\out\main.1.com.AkariDX.obb`（核心场景 OBB）
 3. `PortTools\build\ab_override\`（GLES3 着色器覆写包）
 
 然后按下面的「教程二」连同 PC 端原本的曲库素材一起放进手机/平板即可。
@@ -120,7 +120,7 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
 ### 导入方式 A：打成 `.zip`，用 App 自带向导导入（最省事）
 
 1. 在电脑上按下面目录结构打成 `.zip`（选「仅存储 / 不压缩」速度最快）：
-   - 核心包：`Android/obb/com.OngekiDX/main.1.com.OngekiDX.obb` + `AkariDX/android_ab_override/...`
+   - 核心包：`Android/obb/com.AkariDX/main.1.com.AkariDX.obb` + `AkariDX/android_ab_override/...`
    - PC 资源包：`AkariDX/mu3_Data/StreamingAssets/...` + `AkariDX/option/...`
    （全打进一个 zip 也行，分开打也行；顶层文件夹叫 `AkariDX/` 或旧版 `OngekiDX/` 导入向导都能自动识别）
 2. 把 `AkariDX.apk` 和 `.zip` 传到手机或平板的 `Download` 目录。
@@ -137,9 +137,9 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
 /sdcard/
 ├── Android/
 │   └── obb/
-│       └── com.OngekiDX/
-│           └── main.1.com.OngekiDX.obb      # 构建出的核心 OBB
-└── OngekiDX/
+│       └── com.AkariDX/
+│           └── main.1.com.AkariDX.obb       # 构建出的核心 OBB
+└── AkariDX/
     ├── mu3_Data/
     │   └── StreamingAssets/                 # 直接来自 PC 端 mu3_Data/StreamingAssets
     ├── option/                              # 直接来自 PC 端 option（A001、A002...）
@@ -152,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
 ```
 
 > **后面想加新曲包怎么办？**
-> 直接把新的 `Axxx` 曲包放进 `/sdcard/OngekiDX/option/`，或者进游戏点右上角 `SET -> 扩展/Mod` 重新打开导入向导选 zip 即可。首次启动会自动建一份 `data_cache.bin` 索引缓存，后面再进就会快很多。
+> 直接把新的 `Axxx` 曲包放进 `/sdcard/AkariDX/option/`，或者进游戏点右上角 `SET -> 扩展/Mod` 重新打开导入向导选 zip 即可。首次启动会自动建一份 `data_cache.bin` 索引缓存，后面再进就会快很多。
 
 ---
 

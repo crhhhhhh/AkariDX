@@ -23,6 +23,9 @@ namespace OngekiAndroidShim
                 {
                     string[] candidates = new string[]
                     {
+                        "/sdcard/AkariDX",
+                        "/storage/emulated/0/AkariDX",
+                        Application.persistentDataPath + "/AkariDX",
                         "/sdcard/OngekiDX",
                         "/storage/emulated/0/OngekiDX",
                         Application.persistentDataPath + "/OngekiDX"
@@ -37,7 +40,7 @@ namespace OngekiAndroidShim
                     }
                     if (string.IsNullOrEmpty(_rootPath))
                     {
-                        _rootPath = "/sdcard/OngekiDX";
+                        _rootPath = "/sdcard/AkariDX";
                     }
                     if (!_loggedInit)
                     {

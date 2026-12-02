@@ -164,11 +164,11 @@ def main():
     args = ap.parse_args()
 
     os.makedirs(OUT_DIR, exist_ok=True)
-    obb_path = os.path.join(OUT_DIR, 'main.1.com.OngekiDX.obb')
+    obb_path = os.path.join(OUT_DIR, 'main.1.com.AkariDX.obb')
     if not args.apk_only:
         build_obb(obb_path, args.max_level)
     obb_md5 = compute_unity_obb_md5(obb_path) if os.path.exists(obb_path) else None
-    build_apk(os.path.join(OUT_DIR, 'OngekiDX_unsigned.apk'), obb_md5=obb_md5)
+    build_apk(os.path.join(OUT_DIR, 'AkariDX_unsigned.apk'), obb_md5=obb_md5)
 
 
 if __name__ == '__main__':

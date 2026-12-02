@@ -9,10 +9,10 @@ $bt = Join-Path $sdkRoot "build-tools\34.0.0"
 $adb = Join-Path $sdkRoot "platform-tools\adb.exe"
 $outDir = Join-Path $PSScriptRoot "build\out"
 $keystore = Join-Path $outDir "debug.keystore"
-$unsignedApk = Join-Path $outDir "OngekiDX_unsigned.apk"
-$alignedApk  = Join-Path $outDir "OngekiDX_aligned.apk"
+$unsignedApk = Join-Path $outDir "AkariDX_unsigned.apk"
+$alignedApk  = Join-Path $outDir "AkariDX_aligned.apk"
 $signedApk   = Join-Path $outDir "AkariDX.apk"
-$obbFile     = Join-Path $outDir "main.1.com.OngekiDX.obb"
+$obbFile     = Join-Path $outDir "main.1.com.AkariDX.obb"
 
 # 1. Build APK (+ OBB if requested)
 $pyArgs = @((Join-Path $PSScriptRoot "build_apk.py"), "--max-level", "$MaxLevel")
@@ -39,24 +39,24 @@ Write-Host "Signed APK ready: $signedApk"
 # 4. Push OBB if not ApkOnly
 if (-not $ApkOnly -and (Test-Path $obbFile)) {
     Write-Host "Pushing OBB to tablet..."
-    & $adb shell "mkdir -p /sdcard/Android/obb/com.OngekiDX"
-    & $adb push $obbFile "/sdcard/Android/obb/com.OngekiDX/main.1.com.OngekiDX.obb"
+    & $adb shell "mkdir -p /sdcard/Android/obb/com.AkariDX"
+    & $adb push $obbFile "/sdcard/Android/obb/com.AkariDX/main.1.com.AkariDX.obb"
     if ($LASTEXITCODE -ne 0) { throw "adb push OBB failed" }
 }
 
 # 5. Install APK & grant permissions
-Write-Host "Installing APK on tablet..."
-& $adb install -r -g $signedApk
+Write-Host "Installing APK on device..."
+& $adb install -r $signedApk
 if ($LASTEXITCODE -ne 0) { throw "adb install failed" }
 
-# Grant storage permissions explicitly for Android 16
-& $adb shell "pm grant com.OngekiDX android.permission.READ_EXTERNAL_STORAGE 2>/dev/null; pm grant com.OngekiDX android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null; appops set com.OngekiDX LEGACY_STORAGE allow 2>/dev/null; appops set com.OngekiDX MANAGE_EXTERNAL_STORAGE allow 2>/dev/null" | Out-Null
+# Grant storage permissions explicitly for Android 16+
+& $adb shell "pm grant com.AkariDX android.permission.READ_EXTERNAL_STORAGE 2>/dev/null; pm grant com.AkariDX android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null; appops set com.AkariDX LEGACY_STORAGE allow 2>/dev/null; appops set com.AkariDX MANAGE_EXTERNAL_STORAGE allow 2>/dev/null" | Out-Null
 
 # 6. Clear logcat & launch
-Write-Host "Launching com.OngekiDX..."
+Write-Host "Launching com.AkariDX..."
 & $adb logcat -c
-& $adb shell "am force-stop com.OngekiDX"
-& $adb shell "am start -n com.OngekiDX/.SetupActivity"
+& $adb shell "am force-stop com.AkariDX"
+& $adb shell "am start -n com.AkariDX/.SetupActivity"
 Write-Host "Launched! Waiting 8 seconds for boot logs..."
 Start-Sleep -Seconds 8
 & $adb logcat -d -s Unity:V AndroidRuntime:E DEBUG:F libc:F | Select-Object -Last 90

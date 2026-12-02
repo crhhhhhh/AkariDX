@@ -1,4 +1,4 @@
-package com.OngekiDX;
+package com.AkariDX;
 
 import android.Manifest;
 import android.app.Activity;
@@ -51,7 +51,7 @@ import java.util.zip.ZipInputStream;
 
 public class SetupActivity extends Activity {
     private static final String TAG = "OngekiSetup";
-    private static final String OBB_FILENAME = "main.1.com.OngekiDX.obb";
+    private static final String OBB_FILENAME = "main.1.com.AkariDX.obb";
     private static final long MIN_OBB_SIZE = 100L * 1024L * 1024L; // 100 MB sanity floor
     private static final int MIN_OVERRIDE_FILES = 100;
     private static final int REQ_PICK_FILE = 1001;
@@ -111,7 +111,12 @@ public class SetupActivity extends Activity {
     }
 
     private File getGameRootDir() {
-        return new File(Environment.getExternalStorageDirectory(), "OngekiDX");
+        File ext = Environment.getExternalStorageDirectory();
+        File akari = new File(ext, "AkariDX");
+        if (akari.exists()) return akari;
+        File legacy = new File(ext, "OngekiDX");
+        if (legacy.exists()) return legacy;
+        return akari;
     }
 
     private File getTargetObbFile() {
@@ -518,7 +523,7 @@ public class SetupActivity extends Activity {
         tvLogBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tvLogBox.setPadding(dp(12), dp(10), dp(12), dp(10));
         tvLogBox.setBackground(roundBox(Color.parseColor("#0F172A"), Color.parseColor("#1E293B"), 1, 10));
-        tvLogBox.setText("提示：OBB 与安卓覆写包释放完成后，还需确保 /sdcard/OngekiDX/ 中已放入 PC 原版的 mu3_Data/StreamingAssets 与 option 目录（也可打包成 zip 用上方按钮导入）。");
+        tvLogBox.setText("提示：OBB 与安卓覆写包释放完成后，还需确保 /sdcard/AkariDX/ 中已放入 PC 原版的 mu3_Data/StreamingAssets 与 option 目录（也可打包成 zip 用上方按钮导入）。");
         LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         logLp.bottomMargin = dp(16);
@@ -557,7 +562,7 @@ public class SetupActivity extends Activity {
             tvPermStatus.setTextColor(Color.parseColor("#4ADE80"));
             btnGrantPerm.setVisibility(View.GONE);
         } else {
-            tvPermStatus.setText("✕ 尚未授予存储权限（导入与读取 /sdcard/OngekiDX 必需）");
+            tvPermStatus.setText("✕ 尚未授予存储权限（导入与读取 /sdcard/AkariDX 必需）");
             tvPermStatus.setTextColor(Color.parseColor("#FB7185"));
             btnGrantPerm.setVisibility(View.VISIBLE);
         }
