@@ -95,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
 ```
 
 全部跑完后会得到 3 样东西：
-1. `PortTools\build\out\OngekiDX_v2.apk`（安卓安装包）
+1. `PortTools\build\out\AkariDX.apk`（已内置原创 AkariDX 图标与应用名）
 2. `PortTools\build\out\main.1.com.OngekiDX.obb`（核心场景 OBB）
 3. `PortTools\build\ab_override\`（GLES3 着色器覆写包）
 
@@ -120,10 +120,10 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
 ### 导入方式 A：打成 `.zip`，用 App 自带向导导入（最省事）
 
 1. 在电脑上按下面目录结构打成 `.zip`（选「仅存储 / 不压缩」速度最快）：
-   - 核心包：`Android/obb/com.OngekiDX/main.1.com.OngekiDX.obb` + `OngekiDX/android_ab_override/...`
-   - PC 资源包：`OngekiDX/mu3_Data/StreamingAssets/...` + `OngekiDX/option/...`
-   （全打进一个 zip 也行，分开打也行）
-2. 把 APK 和 `.zip` 传到手机或平板的 `Download` 目录。
+   - 核心包：`Android/obb/com.OngekiDX/main.1.com.OngekiDX.obb` + `AkariDX/android_ab_override/...`
+   - PC 资源包：`AkariDX/mu3_Data/StreamingAssets/...` + `AkariDX/option/...`
+   （全打进一个 zip 也行，分开打也行；顶层文件夹叫 `AkariDX/` 或旧版 `OngekiDX/` 导入向导都能自动识别）
+2. 把 `AkariDX.apk` 和 `.zip` 传到手机或平板的 `Download` 目录。
 3. 安装并打开 App，首次启动会弹出「资源导入向导」：
    - 点「授予所有文件访问权限」并打开开关；
    - 点「选择资源压缩包导入」（或「自动扫描 Download 目录」），选好 zip 等解压完；

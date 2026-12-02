@@ -19,25 +19,16 @@ if (Test-Path $outDir)  { Remove-Item $outDir  -Recurse -Force }
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 New-Item -ItemType Directory -Path $outDir  -Force | Out-Null
 
-# 1. Extract base classes.dex + icon/banner PNGs from onx.apk
+# 1. Extract base classes.dex from base Unity APK (keep our custom AkariDX icon & banner in res/)
 $resWork = Join-Path $workDir "res"
 Copy-Item (Join-Path $scriptDir "res") $resWork -Recurse -Force
-New-Item -ItemType Directory -Path (Join-Path $resWork "drawable-mdpi") -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $resWork "drawable-xhdpi") -Force | Out-Null
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($BaseApk)
 try {
-    $map = @{
-        "classes.dex"                        = (Join-Path $workDir "base_classes.dex")
-        "res/drawable-mdpi-v4/app_icon.png"  = (Join-Path $resWork "drawable-mdpi\app_icon.png")
-        "res/drawable-xhdpi-v4/app_banner.png" = (Join-Path $resWork "drawable-xhdpi\app_banner.png")
-    }
-    foreach ($k in $map.Keys) {
-        $entry = $zip.GetEntry($k)
-        if ($entry -eq $null) { throw "Missing $k in $BaseApk" }
-        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $map[$k], $true)
-    }
+    $entry = $zip.GetEntry("classes.dex")
+    if ($entry -eq $null) { throw "Missing classes.dex in $BaseApk" }
+    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $workDir "base_classes.dex"), $true)
 }
 finally {
     $zip.Dispose()

@@ -11,7 +11,7 @@ $outDir = Join-Path $PSScriptRoot "build\out"
 $keystore = Join-Path $outDir "debug.keystore"
 $unsignedApk = Join-Path $outDir "OngekiDX_unsigned.apk"
 $alignedApk  = Join-Path $outDir "OngekiDX_aligned.apk"
-$signedApk   = Join-Path $outDir "OngekiDX.apk"
+$signedApk   = Join-Path $outDir "AkariDX.apk"
 $obbFile     = Join-Path $outDir "main.1.com.OngekiDX.obb"
 
 # 1. Build APK (+ OBB if requested)
@@ -33,8 +33,7 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 & (Join-Path $bt "apksigner.bat") sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out $signedApk $alignedApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
 
-# Also copy final APK to PortTools/build/out/OngekiDX_v2.apk
-Copy-Item $signedApk (Join-Path $outDir "OngekiDX_v2.apk") -Force
+# Output APK is already at PortTools/build/out/AkariDX.apk
 Write-Host "Signed APK ready: $signedApk"
 
 # 4. Push OBB if not ApkOnly

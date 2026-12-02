@@ -321,10 +321,10 @@ public class SetupActivity extends Activity {
 
             // Title + subtitle + feature pills
             float padX = 18f * density;
-            c.drawText("O.N.G.E.K.I.  Re:Fresh", padX, 36f * density, pTitle);
-            c.drawText("✦ 安卓移植版资源导入向导 · 导入完成后下次直进游戏", padX, 58f * density, pSub);
+            c.drawText("AkariDX", padX, 36f * density, pTitle);
+            c.drawText("资源导入向导 · 导入完成后下次直进游戏", padX, 58f * density, pSub);
 
-            String[] badges = new String[] { "Ver. 1.50-Q", "NFC Aime / AIC / 交联卡", "横竖屏双模式" };
+            String[] badges = new String[] { "Ver. 1.50", "NFC 实体刷卡", "横竖屏双模式" };
             float bx = padX;
             float by = 72f * density;
             float bh = 22f * density;
@@ -450,7 +450,7 @@ public class SetupActivity extends Activity {
         makeSectionTitle(impCard, "3. 导入并自动释放资源");
 
         TextView impHint = new TextView(this);
-        impHint.setText("依次选择下载好的 OngekiDX_Android_Pack.zip（核心 OBB 与覆写包）和 OngekiDX_GameData.zip（曲目与资源包），软件会自动释放到对应目录，导入完毕后以后打开直接进游戏。");
+        impHint.setText("依次选择下载好的核心资源包（含 OBB 与覆写包）和 PC 资源包（含 StreamingAssets / option），软件会自动释放到对应目录，导入完毕后以后打开直接进游戏。");
         impHint.setTextColor(Color.parseColor("#94A3B8"));
         impHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         impHint.setLineSpacing(dp(3), 1.0f);
@@ -525,7 +525,7 @@ public class SetupActivity extends Activity {
         col.addView(tvLogBox, logLp);
 
         // Launch Button
-        btnLaunchGame = makeStyledButton("进入游戏 (O.N.G.E.K.I. Re:Fresh)",
+        btnLaunchGame = makeStyledButton("进入游戏 (AkariDX)",
                 Color.parseColor("#059669"), Color.parseColor("#34D399"), Color.WHITE);
         btnLaunchGame.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         btnLaunchGame.setPadding(dp(16), dp(15), dp(16), dp(15));
@@ -540,7 +540,7 @@ public class SetupActivity extends Activity {
                     return;
                 }
                 if (!isCoreResourcesReady()) {
-                    Toast.makeText(SetupActivity.this, "请先导入核心资源包 (OngekiDX_Android_Pack.zip)", Toast.LENGTH_LONG).show();
+                    Toast.makeText(SetupActivity.this, "请先导入核心资源包 (.obb / Android_Pack.zip)", Toast.LENGTH_LONG).show();
                     return;
                 }
                 launchUnity();
@@ -664,15 +664,23 @@ public class SetupActivity extends Activity {
         boolean needCore = !isCoreResourcesReady();
         File[] candidates = needCore
                 ? new File[] {
+                        new File(dlDir, "AkariDX_Android_Pack.zip"),
+                        new File(extRoot, "AkariDX_Android_Pack.zip"),
                         new File(dlDir, "OngekiDX_Android_Pack.zip"),
                         new File(extRoot, "OngekiDX_Android_Pack.zip"),
                         new File(dlDir, OBB_FILENAME),
+                        new File(dlDir, "AkariDX_GameData.zip"),
+                        new File(extRoot, "AkariDX_GameData.zip"),
                         new File(dlDir, "OngekiDX_GameData.zip"),
                         new File(extRoot, "OngekiDX_GameData.zip")
                 }
                 : new File[] {
+                        new File(dlDir, "AkariDX_GameData.zip"),
+                        new File(extRoot, "AkariDX_GameData.zip"),
                         new File(dlDir, "OngekiDX_GameData.zip"),
                         new File(extRoot, "OngekiDX_GameData.zip"),
+                        new File(dlDir, "AkariDX_Android_Pack.zip"),
+                        new File(extRoot, "AkariDX_Android_Pack.zip"),
                         new File(dlDir, "OngekiDX_Android_Pack.zip"),
                         new File(extRoot, "OngekiDX_Android_Pack.zip"),
                         new File(dlDir, OBB_FILENAME)
@@ -690,7 +698,7 @@ public class SetupActivity extends Activity {
                 for (File f : files) {
                     if (!f.isFile()) continue;
                     String ln = f.getName().toLowerCase(Locale.US);
-                    if ((ln.contains("ongeki") && ln.endsWith(".zip")) || ln.endsWith(".obb")) {
+                    if (((ln.contains("akari") || ln.contains("ongeki")) && ln.endsWith(".zip")) || ln.endsWith(".obb")) {
                         found = f;
                         break;
                     }
@@ -698,7 +706,7 @@ public class SetupActivity extends Activity {
             }
         }
         if (found == null) {
-            tvLogBox.setText("未在 Download 目录找到 OngekiDX_Android_Pack.zip 或 OngekiDX_GameData.zip。\n请点击上方粉色按钮，手动选择你保存压缩包的位置。");
+            tvLogBox.setText("未在 Download 目录找到 AkariDX 资源压缩包或 .obb 文件。\n请点击上方粉色按钮，手动选择你保存压缩包的位置。");
             Toast.makeText(this, "Download 目录未发现资源包，请手动选择文件", Toast.LENGTH_LONG).show();
             return;
         }
@@ -910,7 +918,7 @@ public class SetupActivity extends Activity {
         }
 
         if (extractedFiles == 0) {
-            throw new IOException("压缩包中未识别到可导入的 OngekiDX 资源文件（需包含 .obb、OngekiDX/、StreamingAssets/ 或 option/）。");
+            throw new IOException("压缩包中未识别到可导入的 AkariDX 资源文件（需包含 .obb、AkariDX/、OngekiDX/、StreamingAssets/ 或 option/）。");
         }
         onImportSuccess(extractedFiles, totalExtractedBytes);
     }
@@ -948,7 +956,12 @@ public class SetupActivity extends Activity {
 
         File root = getGameRootDir();
 
-        // 2. [optional top folder]/OngekiDX/<rest>
+        // 2. [optional top folder]/AkariDX/<rest> or OngekiDX/<rest>
+        int idxAkari = indexOfSegment(lower, "akaridx");
+        if (idxAkari >= 0) {
+            String rel = entryName.substring(idxAkari + "akaridx/".length());
+            if (rel.length() > 0) return new File(root, rel);
+        }
         int idxOngeki = indexOfSegment(lower, "ongekiDx".toLowerCase(Locale.US));
         if (idxOngeki >= 0) {
             String rel = entryName.substring(idxOngeki + "ongekiDX/".length());

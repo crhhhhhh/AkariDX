@@ -2053,7 +2053,7 @@ namespace OngekiAndroidShim
             if (_showDebugLog && !_showSettings)
             {
                 GUI.Box(new Rect(8, topY + topH + 10, w - 16, h * 0.35f), GUIContent.none, _cachedPanelCardStyle);
-                string txt = string.Format("OngekiDX {0:F0} FPS | {1} | Lever:{2:F2} | {3}\n",
+                string txt = string.Format("AkariDX {0:F0} FPS | {1} | Lever:{2:F2} | {3}\n",
                     _fpsDisplay, curScene, GetLeverNormalized(), AMDaemonBackend.NetworkStatusText);
                 lock (_recentLogs)
                 {
@@ -2265,9 +2265,9 @@ namespace OngekiAndroidShim
                 GUI.DrawTexture(new Rect(brandRect.xMax - stSz * 1.6f, brandRect.y + stSz * 0.4f, stSz, stSz), _texSparkle);
                 GUI.DrawTexture(new Rect(brandRect.xMax - stSz * 2.4f, brandRect.y + stSz * 1.4f, stSz * 0.65f, stSz * 0.65f), _texSparkle);
                 GUI.Label(new Rect(brandRect.x + 14f, brandRect.y + 8f, brandRect.width - 28f, brandH * 0.50f),
-                    "O.N.G.E.K.I. DX", _cachedTitleStyle);
+                    "AkariDX", _cachedTitleStyle);
                 GUI.Label(new Rect(brandRect.x + 14f, brandRect.y + brandH * 0.52f, brandRect.width - 28f, brandH * 0.34f),
-                    "Re:Fresh · Ver.1.50-Q", _cachedSubTitleStyle);
+                    "Android · Ver.1.50", _cachedSubTitleStyle);
 
                 // 5 vertical thumb-friendly navigation buttons
                 float navY = brandRect.yMax + 16f;
@@ -2344,9 +2344,9 @@ namespace OngekiAndroidShim
                 float closeW = Mathf.Clamp(panelW * 0.27f, 118f, 280f);
                 float closeH = headerH * 0.58f;
                 GUI.Label(new Rect(panelX + 20f, panelY + 10f, panelW - closeW - 44f, headerH * 0.52f),
-                    "O.N.G.E.K.I. DX", _cachedTitleStyle);
+                    "AkariDX", _cachedTitleStyle);
                 GUI.Label(new Rect(panelX + 22f, panelY + 8f + headerH * 0.48f, panelW - closeW - 44f, headerH * 0.36f),
-                    "Re:Fresh Android · Ver. 1.50-Q", _cachedSubTitleStyle);
+                    "Android · Ver. 1.50", _cachedSubTitleStyle);
 
                 if (GUI.Button(new Rect(panelX + panelW - closeW - 16f, panelY + 5f + (headerH - closeH) * 0.46f, closeW, closeH),
                     "保存并关闭", _cachedCloseBtnStyle))
