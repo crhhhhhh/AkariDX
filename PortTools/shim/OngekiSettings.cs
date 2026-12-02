@@ -59,6 +59,8 @@ namespace OngekiAndroidShim
         public static bool LiteBattleMode = false;
         // Landscape mode: rotates to horizontal with centered 9:16 game viewport and large split left/right arcade controls (default ON)
         public static bool LandscapeMode = true;
+        // Key layout: true = LW/RW wide horizontal bars above 3 wider RGB keys; false = classic 4-key single row (LW+L1..L3 / R1..R3+RW)
+        public static bool SideWallAboveKeys = true;
         // Option expansion packs (A001..A900 + custom packs)
         public static bool OptionEnabled = true;
         public static string OptionDirPath = ""; // Empty = default <RootPath>/option
@@ -241,6 +243,7 @@ namespace OngekiAndroidShim
                     else if (k == "RenderResolutionPreset") RenderResolutionPreset = SanitizeResPreset(ParseInt(v, RenderResolutionPreset));
                     else if (k == "LiteBattleMode") LiteBattleMode = ParseBool(v, LiteBattleMode);
                     else if (k == "LandscapeMode") LandscapeMode = ParseBool(v, LandscapeMode);
+                    else if (k == "SideWallAboveKeys") SideWallAboveKeys = ParseBool(v, SideWallAboveKeys);
                     else if (k == "Use1080pRender") RenderResolutionPreset = ParseBool(v, true) ? 1080 : 0;
                     else if (k == "OptionEnabled") OptionEnabled = ParseBool(v, OptionEnabled);
                     else if (k == "OptionDirPath") OptionDirPath = v;
@@ -792,6 +795,7 @@ namespace OngekiAndroidShim
                 sb.AppendLine("RenderResolutionPreset=" + RenderResolutionPreset.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("LiteBattleMode=" + (LiteBattleMode ? "1" : "0"));
                 sb.AppendLine("LandscapeMode=" + (LandscapeMode ? "1" : "0"));
+                sb.AppendLine("SideWallAboveKeys=" + (SideWallAboveKeys ? "1" : "0"));
                 sb.AppendLine("OptionEnabled=" + (OptionEnabled ? "1" : "0"));
                 sb.AppendLine("OptionDirPath=" + (OptionDirPath ?? ""));
                 sb.AppendLine("BypassDataCache=" + (BypassDataCache ? "1" : "0"));

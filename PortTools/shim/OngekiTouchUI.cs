@@ -1240,6 +1240,13 @@ namespace OngekiAndroidShim
             return Mathf.Clamp(OngekiSettings.LeverHeight * 2.1f, 0.14f, 0.24f);
         }
 
+        private static float GetPortraitPadH()
+        {
+            if (OngekiSettings.SideWallAboveKeys)
+                return Mathf.Clamp(OngekiSettings.PadHeight * 1.58f, 0.25f, 0.38f);
+            return Mathf.Clamp(OngekiSettings.PadHeight * 1.32f, 0.21f, 0.34f);
+        }
+
         private Rect GetLeverNormRect()
         {
             if (IsLandscapeScreen())
@@ -1250,11 +1257,11 @@ namespace OngekiAndroidShim
                 float levY = Mathf.Max(0.22f, (0.985f - padH) - levH - 0.028f);
                 return new Rect(0.012f, levY, wing - 0.024f, levH);
             }
-            float pPadH = OngekiSettings.PadHeight;
-            float pLevH = OngekiSettings.LeverHeight;
+            float pPadH = GetPortraitPadH();
+            float pLevH = Mathf.Clamp(OngekiSettings.LeverHeight * 1.12f, 0.065f, 0.14f);
             float padTop = 0.99f - pPadH;
-            float levTop = Mathf.Max(0.45f, padTop - pLevH - 0.010f);
-            return new Rect(0.05f, levTop, 0.90f, pLevH);
+            float levTop = Mathf.Max(0.42f, padTop - pLevH - 0.014f);
+            return new Rect(0.04f, levTop, 0.92f, pLevH);
         }
 
         private Rect GetRightLeverNormRect()
@@ -1298,69 +1305,74 @@ namespace OngekiAndroidShim
                 float wing = GetLandscapeWingNorm();
                 float totalPadH = GetLandscapePadH();
                 float marginX = 0.008f;
-                float innerGap = 0.005f;
                 float groupW = wing - marginX * 2f;
                 float topY = 0.985f - totalPadH;
-
-                // Top horizontal purple side-wall bar (LW / RW) directly above the 3 RGB keys; lever stays unchanged!
-                float wallH = totalPadH * 0.27f;
-                float wallGap = 0.012f;
-                float rgbY = topY + wallH + wallGap;
-                float rgbH = totalPadH - wallH - wallGap;
-                float rgbW = (groupW - innerGap * 2f) / 3.0f;
                 float rightStartX = 1.0f - wing + marginX;
 
-                if (idx == 0) return new Rect(marginX, topY, groupW, wallH); // LW above L1..L3
-                if (idx == 7) return new Rect(rightStartX, topY, groupW, wallH); // RW above R1..R3
-                if (idx >= 1 && idx <= 3)
+                if (OngekiSettings.SideWallAboveKeys)
                 {
-                    int col = idx - 1;
-                    return new Rect(marginX + col * (rgbW + innerGap), rgbY, rgbW, rgbH);
+                    float innerGap = 0.005f;
+                    float wallH = totalPadH * 0.27f;
+                    float wallGap = 0.012f;
+                    float rgbY = topY + wallH + wallGap;
+                    float rgbH = totalPadH - wallH - wallGap;
+                    float rgbW = (groupW - innerGap * 2f) / 3.0f;
+
+                    if (idx == 0) return new Rect(marginX, topY, groupW, wallH);
+                    if (idx == 7) return new Rect(rightStartX, topY, groupW, wallH);
+                    if (idx >= 1 && idx <= 3)
+                        return new Rect(marginX + (idx - 1) * (rgbW + innerGap), rgbY, rgbW, rgbH);
+                    return new Rect(rightStartX + (idx - 4) * (rgbW + innerGap), rgbY, rgbW, rgbH);
                 }
                 else
                 {
-                    int col = idx - 4;
-                    return new Rect(rightStartX + col * (rgbW + innerGap), rgbY, rgbW, rgbH);
+                    // Classic 4-key single row on each wing (LW+L1..L3 / R1..R3+RW)
+                    float innerGap = 0.004f;
+                    float keyW = (groupW - innerGap * 3f) * 0.25f;
+                    if (idx < 4)
+                        return new Rect(marginX + idx * (keyW + innerGap), topY, keyW, totalPadH);
+                    return new Rect(rightStartX + (idx - 4) * (keyW + innerGap), topY, keyW, totalPadH);
                 }
             }
 
-            // Portrait: LW above L1..L3 (left half), RW above R1..R3 (right half); lever stays unchanged!
-            float pPadH = OngekiSettings.PadHeight;
+            // Portrait mode (larger comfortable pads!)
+            float pPadH = GetPortraitPadH();
             float pTopY = 0.99f - pPadH;
-            float pWallH = pPadH * 0.30f;
-            float pWallGap = 0.008f;
-            float pRgbY = pTopY + pWallH + pWallGap;
-            float pRgbH = pPadH - pWallH - pWallGap;
-            float pMarginX = 0.006f;
-            float pCenterGap = 0.012f;
-            float pHalfW = (1.0f - pMarginX * 2f - pCenterGap) * 0.5f;
-            float pGap = 0.004f;
-            float pRgbW = (pHalfW - pGap * 2f) / 3.0f;
-            float pRightX = pMarginX + pHalfW + pCenterGap;
-
-            if (idx == 0) return new Rect(pMarginX, pTopY, pHalfW, pWallH);
-            if (idx == 7) return new Rect(pRightX, pTopY, pHalfW, pWallH);
-            if (idx >= 1 && idx <= 3)
+            if (OngekiSettings.SideWallAboveKeys)
             {
-                int col = idx - 1;
-                return new Rect(pMarginX + col * (pRgbW + pGap), pRgbY, pRgbW, pRgbH);
+                float pWallH = pPadH * 0.30f;
+                float pWallGap = 0.008f;
+                float pRgbY = pTopY + pWallH + pWallGap;
+                float pRgbH = pPadH - pWallH - pWallGap;
+                float pMarginX = 0.006f;
+                float pCenterGap = 0.014f;
+                float pHalfW = (1.0f - pMarginX * 2f - pCenterGap) * 0.5f;
+                float pGap = 0.005f;
+                float pRgbW = (pHalfW - pGap * 2f) / 3.0f;
+                float pRightX = pMarginX + pHalfW + pCenterGap;
+
+                if (idx == 0) return new Rect(pMarginX, pTopY, pHalfW, pWallH);
+                if (idx == 7) return new Rect(pRightX, pTopY, pHalfW, pWallH);
+                if (idx >= 1 && idx <= 3)
+                    return new Rect(pMarginX + (idx - 1) * (pRgbW + pGap), pRgbY, pRgbW, pRgbH);
+                return new Rect(pRightX + (idx - 4) * (pRgbW + pGap), pRgbY, pRgbW, pRgbH);
             }
             else
             {
-                int col = idx - 4;
-                return new Rect(pRightX + col * (pRgbW + pGap), pRgbY, pRgbW, pRgbH);
+                BtnZone z = _zones[idx];
+                return new Rect(z.x, pTopY, z.w, pPadH);
             }
         }
 
         private Rect GetZoneHitRectByIndex(int idx)
         {
             Rect nr = GetZoneNormRectByIndex(idx);
-            bool isWall = (idx == 0 || idx == 7);
-            float ov = isWall
+            bool isUpperWall = OngekiSettings.SideWallAboveKeys && (idx == 0 || idx == 7);
+            float ov = isUpperWall
                 ? 0.006f
                 : (IsLandscapeScreen() ? (OngekiSettings.KeyOverlapMargin * 0.65f) : OngekiSettings.KeyOverlapMargin);
-            float topExtra = isWall ? 0.008f : 0.003f;
-            float botExtra = isWall ? 0.003f : 0.018f;
+            float topExtra = OngekiSettings.SideWallAboveKeys ? (isUpperWall ? 0.008f : 0.003f) : (IsLandscapeScreen() ? 0.018f : 0.010f);
+            float botExtra = isUpperWall ? 0.003f : 0.018f;
             return new Rect(nr.x - ov, nr.y - topExtra, nr.width + ov * 2f, nr.height + topExtra + botExtra);
         }
 
@@ -1586,31 +1598,40 @@ namespace OngekiAndroidShim
                     }
                 }
 
-                // Lever touch: in landscape, BOTH left & right wing lever rails work seamlessly!
+                // Fullscreen movable lever: anywhere above the key pads (including center game lane & wings) moves the lever!
                 bool inLeverZone = false;
                 Rect matchedRail = leverRect;
-                if (isLand)
+                bool inTopRightHud = (ny < 0.095f && nx > 0.62f);
+                if (!inTopRightHud)
                 {
-                    float keyTop = 0.985f - GetLandscapePadH() - 0.006f;
-                    Rect leftGrab = new Rect(leverRect.x - 0.012f, leverRect.y - 0.045f, leverRect.width + 0.024f,
-                        Mathf.Max(0.05f, Mathf.Min(leverRect.yMax + 0.020f, keyTop) - (leverRect.y - 0.045f)));
-                    Rect rightGrab = new Rect(rightLeverRect.x - 0.012f, rightLeverRect.y - 0.045f, rightLeverRect.width + 0.024f,
-                        Mathf.Max(0.05f, Mathf.Min(rightLeverRect.yMax + 0.020f, keyTop) - (rightLeverRect.y - 0.045f)));
-                    if (leftGrab.Contains(np)) { inLeverZone = true; matchedRail = leverRect; }
-                    else if (rightGrab.Contains(np)) { inLeverZone = true; matchedRail = rightLeverRect; }
-                    else if (OngekiSettings.LeverRelativeMode && ny >= 0.18f && ny < keyTop)
+                    if (isLand)
                     {
-                        inLeverZone = true;
-                        matchedRail = (nx < 0.5f) ? leverRect : rightLeverRect;
+                        float wing = GetLandscapeWingNorm();
+                        float keyTop = 0.985f - GetLandscapePadH() - 0.006f;
+                        Rect leftGrab = new Rect(leverRect.x - 0.012f, leverRect.y - 0.045f, leverRect.width + 0.024f,
+                            Mathf.Max(0.05f, Mathf.Min(leverRect.yMax + 0.020f, keyTop) - (leverRect.y - 0.045f)));
+                        Rect rightGrab = new Rect(rightLeverRect.x - 0.012f, rightLeverRect.y - 0.045f, rightLeverRect.width + 0.024f,
+                            Mathf.Max(0.05f, Mathf.Min(rightLeverRect.yMax + 0.020f, keyTop) - (rightLeverRect.y - 0.045f)));
+                        if (leftGrab.Contains(np)) { inLeverZone = true; matchedRail = leverRect; }
+                        else if (rightGrab.Contains(np)) { inLeverZone = true; matchedRail = rightLeverRect; }
+                        else if (ny >= 0.06f && ny < keyTop)
+                        {
+                            inLeverZone = true;
+                            if (nx >= wing && nx <= (1.0f - wing))
+                                matchedRail = new Rect(wing, 0.06f, 1.0f - wing * 2f, keyTop - 0.06f);
+                            else
+                                matchedRail = (nx < 0.5f) ? leverRect : rightLeverRect;
+                        }
                     }
-                }
-                else
-                {
-                    bool nearSideMenu = (ny < leverRect.y && (nx < 0.12f || nx > 0.88f));
-                    bool inLeverGrab = !nearSideMenu && nx >= 0.02f && nx <= 0.98f &&
-                        ny >= (leverRect.y - 0.06f) && ny <= (leverRect.yMax + 0.015f);
-                    inLeverZone = inLeverGrab ||
-                        (OngekiSettings.LeverRelativeMode && !nearSideMenu && ny >= 0.25f && ny < (0.99f - OngekiSettings.PadHeight));
+                    else
+                    {
+                        float pKeyTop = 0.99f - GetPortraitPadH() - 0.006f;
+                        if (ny >= 0.06f && ny < pKeyTop)
+                        {
+                            inLeverZone = true;
+                            matchedRail = new Rect(0.04f, 0.06f, 0.92f, pKeyTop - 0.06f);
+                        }
+                    }
                 }
 
                 if (t.fingerId == _leverFingerId || (!isEnd && _leverFingerId < 0 && inLeverZone))
@@ -2397,7 +2418,7 @@ namespace OngekiAndroidShim
                 GUI.DrawTexture(r, down ? _texKeycapDown : _texKeycapIdle);
                 GUI.color = prevGuiCol;
 
-                bool isWallKey = (i == 0 || i == 7);
+                bool isWallKey = OngekiSettings.SideWallAboveKeys && (i == 0 || i == 7);
                 padLabel.alignment = isWallKey ? TextAnchor.MiddleCenter : TextAnchor.LowerCenter;
                 padLabel.padding.bottom = isWallKey ? 0 : Mathf.Max(8, (int)(h * 0.014f));
                 _cachedPadShadowStyle.alignment = padLabel.alignment;
@@ -2414,7 +2435,9 @@ namespace OngekiAndroidShim
         private void DrawLeverRail(Rect lr, float op)
         {
             Color prevGuiCol = GUI.color;
-            float railAlpha = Mathf.Clamp(op + 0.56f, 0.34f, 0.96f);
+            bool dragging = (_leverFingerId >= 0);
+            float vis = dragging ? 1.0f : 0.62f;
+            float railAlpha = Mathf.Clamp((op * 0.42f + 0.16f) * vis, 0.12f, 0.44f);
             GUI.color = new Color(1f, 1f, 1f, railAlpha);
             GUI.Box(lr, GUIContent.none, _cachedLeverTrackStyle);
 
@@ -2422,27 +2445,27 @@ namespace OngekiAndroidShim
             float trackInset = lr.width * 0.045f;
             float trackLeft = lr.x + trackInset;
             float trackW = lr.width - trackInset * 2f;
-            // Recessed luminous groove
-            DrawSolidRect(new Rect(trackLeft, midY - 3f, trackW, 6f), new Color(0.02f, 0.05f, 0.12f, 0.65f));
-            DrawSolidRect(new Rect(trackLeft, midY - 1.5f, trackW, 3f), new Color(0.55f, 0.90f, 1.0f, 0.28f));
+            // Airy translucent luminous groove
+            DrawSolidRect(new Rect(trackLeft, midY - 2.5f, trackW, 5f), new Color(0.02f, 0.05f, 0.12f, 0.30f * vis));
+            DrawSolidRect(new Rect(trackLeft, midY - 1.2f, trackW, 2.4f), new Color(0.55f, 0.90f, 1.0f, 0.22f * vis));
 
-            // 9 precision calibration ticks (center hero marker + quarter & eighth ticks)
+            // 9 translucent calibration ticks
             for (int ti = 0; ti <= 8; ti++)
             {
                 float tx = trackLeft + trackW * (ti * 0.125f);
                 bool isCenter = (ti == 4);
                 bool isMajor = (ti % 2 == 0);
-                float th = isCenter ? (lr.height * 0.56f) : (isMajor ? (lr.height * 0.32f) : (lr.height * 0.18f));
-                float tw = isCenter ? 3.5f : (isMajor ? 2f : 1.5f);
+                float th = isCenter ? (lr.height * 0.50f) : (isMajor ? (lr.height * 0.28f) : (lr.height * 0.16f));
+                float tw = isCenter ? 3.0f : (isMajor ? 1.8f : 1.2f);
                 Color tickCol = isCenter
-                    ? new Color(0.32f, 0.98f, 0.88f, 0.85f)
-                    : (isMajor ? new Color(0.65f, 0.90f, 1f, 0.38f) : new Color(0.55f, 0.80f, 0.95f, 0.20f));
+                    ? new Color(0.32f, 0.98f, 0.88f, 0.48f * vis)
+                    : (isMajor ? new Color(0.65f, 0.90f, 1f, 0.24f * vis) : new Color(0.55f, 0.80f, 0.95f, 0.13f * vis));
                 DrawSolidRect(new Rect(tx - tw * 0.5f, midY - th * 0.5f, tw, th), tickCol);
             }
 
             float dispVal = GetLeverNormalized();
             float knobW = Mathf.Clamp(lr.width * 0.115f, 38f, 124f);
-            float knobH = lr.height * 0.88f;
+            float knobH = lr.height * 0.86f;
             float knobX = lr.x + ((dispVal + 1.0f) * 0.5f) * (lr.width - knobW);
             float knobCenterX = knobX + knobW * 0.5f;
             float railCenterX = lr.x + lr.width * 0.5f;
@@ -2451,16 +2474,19 @@ namespace OngekiAndroidShim
             if (trailW > 2f)
             {
                 Color glowCol = (dispVal < 0f)
-                    ? new Color(1.00f, 0.28f, 0.60f, 0.32f)
-                    : new Color(0.14f, 0.86f, 1.00f, 0.32f);
+                    ? new Color(1.00f, 0.28f, 0.60f, 0.20f * vis)
+                    : new Color(0.14f, 0.86f, 1.00f, 0.20f * vis);
                 Color coreCol = (dispVal < 0f)
-                    ? new Color(1.00f, 0.42f, 0.68f, 0.82f)
-                    : new Color(0.24f, 0.94f, 1.00f, 0.82f);
-                DrawSolidRect(new Rect(trailX, midY - 7f, trailW, 14f), glowCol);
-                DrawSolidRect(new Rect(trailX, midY - 3f, trailW, 6f), coreCol);
+                    ? new Color(1.00f, 0.42f, 0.68f, 0.48f * vis)
+                    : new Color(0.24f, 0.94f, 1.00f, 0.48f * vis);
+                DrawSolidRect(new Rect(trailX, midY - 6f, trailW, 12f), glowCol);
+                DrawSolidRect(new Rect(trailX, midY - 2.5f, trailW, 5f), coreCol);
             }
 
-            GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp(op + 0.76f, 0.60f, 0.99f));
+            float knobAlpha = dragging
+                ? Mathf.Clamp(op * 0.55f + 0.46f, 0.50f, 0.78f)
+                : Mathf.Clamp(op * 0.42f + 0.26f, 0.28f, 0.52f);
+            GUI.color = new Color(1f, 1f, 1f, knobAlpha);
             GUI.DrawTexture(new Rect(knobX, midY - knobH * 0.5f, knobW, knobH), _texLeverKnob);
             GUI.color = prevGuiCol;
         }
@@ -2674,7 +2700,7 @@ namespace OngekiAndroidShim
             float totalH = 1200f;
             if (_settingsTab == 0) totalH = 17.5f * (rowH + gap) + 120f;
             else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 11.2f) * (rowH + gap) + 120f;
-            else if (_settingsTab == 2) totalH = 16.5f * (rowH + gap) + 140f;
+            else if (_settingsTab == 2) totalH = 17.8f * (rowH + gap) + 140f;
             else if (_settingsTab == 3) totalH = 18.5f * (rowH + gap) + 160f;
             else if (_settingsTab == 4) totalH = (19 + ModLoader.Entries.Count) * (rowH + gap) + 200f;
 
@@ -2896,7 +2922,7 @@ namespace OngekiAndroidShim
             {
                 // ---- TAB 2: TOUCH & LEVER FEEL ----
                 // Card 1: Screen & Deck Mode
-                float t1H = cardPad * 2f + rowH * 0.95f + 3f * (rowH + gap);
+                float t1H = cardPad * 2f + rowH * 0.95f + 4f * (rowH + gap);
                 DrawCardFrame(0, y, innerW, t1H, rowH, "画面方向与机台布局", cPink);
                 float cy = y + cardPad + rowH * 0.95f;
                 if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "横屏双侧大按键模式 (默认推荐)",
@@ -2904,7 +2930,15 @@ namespace OngekiAndroidShim
                 {
                     OngekiSettings.LandscapeMode = !OngekiSettings.LandscapeMode;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast(OngekiSettings.LandscapeMode ? "已切换横屏模式（两侧超大按键 + 双侧同步摇杆）" : "已切换回竖屏模式");
+                    ShowToast(OngekiSettings.LandscapeMode ? "已切换横屏模式（两侧超大按键 + 双侧同步摇杆）" : "已切换回竖屏模式（已放大竖屏按键）");
+                }
+                cy += rowH + gap;
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "侧键布局样式 (上置宽条 / 经典并排)",
+                    OngekiSettings.SideWallAboveKeys, OngekiSettings.SideWallAboveKeys ? "上置侧键 (3+1)" : "经典并排 (4键)"))
+                {
+                    OngekiSettings.SideWallAboveKeys = !OngekiSettings.SideWallAboveKeys;
+                    OngekiSettings.SaveToDisk(false);
+                    ShowToast(OngekiSettings.SideWallAboveKeys ? "已切换：底部 3 红绿蓝 + 上置 LW/RW 侧键" : "已切换：经典 4 键并排布局");
                 }
                 cy += rowH + gap;
                 if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "屏幕虚拟触控按键与摇杆条",
