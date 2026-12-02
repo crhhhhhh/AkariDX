@@ -1296,36 +1296,72 @@ namespace OngekiAndroidShim
             if (IsLandscapeScreen())
             {
                 float wing = GetLandscapeWingNorm();
-                float padH = GetLandscapePadH();
+                float totalPadH = GetLandscapePadH();
                 float marginX = 0.008f;
-                float innerGap = 0.004f;
+                float innerGap = 0.005f;
                 float groupW = wing - marginX * 2f;
-                float keyW = (groupW - innerGap * 3f) * 0.25f;
-                float topY = 0.985f - padH;
-                if (idx < 4)
+                float topY = 0.985f - totalPadH;
+
+                // Top horizontal purple side-wall bar (LW / RW) directly above the 3 RGB keys; lever stays unchanged!
+                float wallH = totalPadH * 0.27f;
+                float wallGap = 0.012f;
+                float rgbY = topY + wallH + wallGap;
+                float rgbH = totalPadH - wallH - wallGap;
+                float rgbW = (groupW - innerGap * 2f) / 3.0f;
+                float rightStartX = 1.0f - wing + marginX;
+
+                if (idx == 0) return new Rect(marginX, topY, groupW, wallH); // LW above L1..L3
+                if (idx == 7) return new Rect(rightStartX, topY, groupW, wallH); // RW above R1..R3
+                if (idx >= 1 && idx <= 3)
                 {
-                    float x = marginX + idx * (keyW + innerGap);
-                    return new Rect(x, topY, keyW, padH);
+                    int col = idx - 1;
+                    return new Rect(marginX + col * (rgbW + innerGap), rgbY, rgbW, rgbH);
                 }
                 else
                 {
-                    int ri = idx - 4;
-                    float startX = 1.0f - wing + marginX;
-                    float x = startX + ri * (keyW + innerGap);
-                    return new Rect(x, topY, keyW, padH);
+                    int col = idx - 4;
+                    return new Rect(rightStartX + col * (rgbW + innerGap), rgbY, rgbW, rgbH);
                 }
             }
-            BtnZone z = _zones[idx];
+
+            // Portrait: LW above L1..L3 (left half), RW above R1..R3 (right half); lever stays unchanged!
             float pPadH = OngekiSettings.PadHeight;
-            return new Rect(z.x, 0.99f - pPadH, z.w, pPadH);
+            float pTopY = 0.99f - pPadH;
+            float pWallH = pPadH * 0.30f;
+            float pWallGap = 0.008f;
+            float pRgbY = pTopY + pWallH + pWallGap;
+            float pRgbH = pPadH - pWallH - pWallGap;
+            float pMarginX = 0.006f;
+            float pCenterGap = 0.012f;
+            float pHalfW = (1.0f - pMarginX * 2f - pCenterGap) * 0.5f;
+            float pGap = 0.004f;
+            float pRgbW = (pHalfW - pGap * 2f) / 3.0f;
+            float pRightX = pMarginX + pHalfW + pCenterGap;
+
+            if (idx == 0) return new Rect(pMarginX, pTopY, pHalfW, pWallH);
+            if (idx == 7) return new Rect(pRightX, pTopY, pHalfW, pWallH);
+            if (idx >= 1 && idx <= 3)
+            {
+                int col = idx - 1;
+                return new Rect(pMarginX + col * (pRgbW + pGap), pRgbY, pRgbW, pRgbH);
+            }
+            else
+            {
+                int col = idx - 4;
+                return new Rect(pRightX + col * (pRgbW + pGap), pRgbY, pRgbW, pRgbH);
+            }
         }
 
         private Rect GetZoneHitRectByIndex(int idx)
         {
             Rect nr = GetZoneNormRectByIndex(idx);
-            float ov = IsLandscapeScreen() ? (OngekiSettings.KeyOverlapMargin * 0.65f) : OngekiSettings.KeyOverlapMargin;
-            float padTopExtra = IsLandscapeScreen() ? 0.018f : 0.010f;
-            return new Rect(nr.x - ov, nr.y - padTopExtra, nr.width + ov * 2f, nr.height + padTopExtra + 0.018f);
+            bool isWall = (idx == 0 || idx == 7);
+            float ov = isWall
+                ? 0.006f
+                : (IsLandscapeScreen() ? (OngekiSettings.KeyOverlapMargin * 0.65f) : OngekiSettings.KeyOverlapMargin);
+            float topExtra = isWall ? 0.008f : 0.003f;
+            float botExtra = isWall ? 0.003f : 0.018f;
+            return new Rect(nr.x - ov, nr.y - topExtra, nr.width + ov * 2f, nr.height + topExtra + botExtra);
         }
 
         public static void ScheduleBattleOptimization()
@@ -1555,9 +1591,11 @@ namespace OngekiAndroidShim
                 Rect matchedRail = leverRect;
                 if (isLand)
                 {
-                    float keyTop = 0.985f - GetLandscapePadH() - 0.018f;
-                    Rect leftGrab = ExpandRect(leverRect, 0.012f, 0.045f);
-                    Rect rightGrab = ExpandRect(rightLeverRect, 0.012f, 0.045f);
+                    float keyTop = 0.985f - GetLandscapePadH() - 0.006f;
+                    Rect leftGrab = new Rect(leverRect.x - 0.012f, leverRect.y - 0.045f, leverRect.width + 0.024f,
+                        Mathf.Max(0.05f, Mathf.Min(leverRect.yMax + 0.020f, keyTop) - (leverRect.y - 0.045f)));
+                    Rect rightGrab = new Rect(rightLeverRect.x - 0.012f, rightLeverRect.y - 0.045f, rightLeverRect.width + 0.024f,
+                        Mathf.Max(0.05f, Mathf.Min(rightLeverRect.yMax + 0.020f, keyTop) - (rightLeverRect.y - 0.045f)));
                     if (leftGrab.Contains(np)) { inLeverZone = true; matchedRail = leverRect; }
                     else if (rightGrab.Contains(np)) { inLeverZone = true; matchedRail = rightLeverRect; }
                     else if (OngekiSettings.LeverRelativeMode && ny >= 0.18f && ny < keyTop)
@@ -2358,6 +2396,12 @@ namespace OngekiAndroidShim
                     : new Color(z.color.r, z.color.g, z.color.b, idleAlpha);
                 GUI.DrawTexture(r, down ? _texKeycapDown : _texKeycapIdle);
                 GUI.color = prevGuiCol;
+
+                bool isWallKey = (i == 0 || i == 7);
+                padLabel.alignment = isWallKey ? TextAnchor.MiddleCenter : TextAnchor.LowerCenter;
+                padLabel.padding.bottom = isWallKey ? 0 : Mathf.Max(8, (int)(h * 0.014f));
+                _cachedPadShadowStyle.alignment = padLabel.alignment;
+                _cachedPadShadowStyle.padding.bottom = padLabel.padding.bottom;
 
                 Rect shadowR = new Rect(r.x + 1.5f, r.y + 1.5f, r.width, r.height);
                 _cachedPadShadowStyle.normal.textColor = new Color(0f, 0f, 0f, textAlpha * 0.72f);
