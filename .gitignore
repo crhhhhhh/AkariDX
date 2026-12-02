@@ -1,0 +1,48 @@
+# Strictly exclude copyrighted game files, binaries, build outputs, and personal configs
+PortTools/build/
+PortTools/patcher/bin/
+PortTools/patcher/obj/
+**/__pycache__/
+*.pyc
+
+# Game binaries / assets / archives
+*.apk
+*.idsig
+*.obb
+*.dll
+*.so
+*.exe
+*.dex
+*.arsc
+*.keystore
+*.jks
+*.zip
+*.7z
+*.rar
+*.assets
+*.resS
+*.resource
+*.acb
+*.awb
+*.usm
+*.bin
+
+# Personal configs / credentials
+segatools.ini
+mu3.ini
+aime.txt
+DEVICE/
+mu3_Data/
+option/
+StreamingAssets/
+android_ab_override/
+Release/
+
+# IDE / OS junk
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
