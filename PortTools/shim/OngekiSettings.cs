@@ -622,8 +622,11 @@ namespace OngekiAndroidShim
                 {
                     if (decor != null)
                     {
+                        int decorW = decor.Call<int>("getWidth");
                         int decorH = decor.Call<int>("getHeight");
-                        if (decorH <= 0) decorH = sh;
+                        // Use physical long-edge in portrait and short-edge in landscape so mid-rotation frames never divide by the wrong axis!
+                        int physH = (sh >= sw) ? Math.Max(decorW, decorH) : Math.Min(decorW, decorH);
+                        if (physH <= 0) physH = sh;
                         using (AndroidJavaObject insets = decor.Call<AndroidJavaObject>("getRootWindowInsets"))
                         {
                             if (insets != null)
@@ -633,8 +636,8 @@ namespace OngekiAndroidShim
                                     if (cutout != null)
                                     {
                                         int topPx = cutout.Call<int>("getSafeInsetTop");
-                                        if (topPx > 0 && decorH > 0)
-                                            frac = Mathf.Clamp((float)topPx / (float)decorH, 0f, 0.08f);
+                                        if (topPx > 0 && physH > 0)
+                                            frac = Mathf.Clamp((float)topPx / (float)physH, 0f, 0.048f);
                                     }
                                 }
                             }
@@ -646,7 +649,7 @@ namespace OngekiAndroidShim
 #endif
             // Safe fallback for tall punch-hole portrait phones if WindowInsets isn't attached yet on frame 0
             if (frac <= 0f && sh > sw && ((float)sw / (float)sh) < 0.50f)
-                frac = 0.034f;
+                frac = 0.036f;
             _autoCutoutTopFrac = frac;
             return frac;
         }
@@ -654,8 +657,8 @@ namespace OngekiAndroidShim
         /// <summary>
         /// Computes the normalized Unity Camera viewport rect (y=0 at bottom, y=1 at top):
         /// - Landscape (w > h): centered 9:16 pillarbox so wide tablets never stretch horizontally.
-        /// - Tall Portrait phones (e.g. 20:9, 19.5:9): 9:16 viewport shifted upward right below the punch-hole &amp; top HUD bar,
-        ///   giving extra room at the bottom for virtual touch keys &amp; lever without cropping or stretching!
+        /// - Tall Portrait phones (e.g. 20:9, 19.5:9): 9:16 viewport placed cleanly right below the top punch-hole/cutout,
+        ///   lifting the game screen significantly upward so the bottom touch deck has generous room!
         /// </summary>
         public static Rect GetGameViewportRect()
         {
@@ -673,9 +676,8 @@ namespace OngekiAndroidShim
             {
                 float vpH = Mathf.Clamp(screenAspect / gameAspect, 0.50f, 1.0f);
                 float slack = 1.0f - vpH;
-                // Automatically clear punch-hole/notch + slim top HUD bar (~3.4%), putting all remaining slack at bottom for keys
-                float autoCutout = GetAutoTopCutoutFraction();
-                float topMargin = Mathf.Clamp(autoCutout + TopSafeMargin + 0.034f, 0.0f, slack);
+                // Place 9:16 viewport right below punch-hole/notch (use Max, never double-add!)
+                float topMargin = Mathf.Clamp(Mathf.Max(GetAutoTopCutoutFraction(), TopSafeMargin), 0.0f, slack);
                 float vpY = Mathf.Clamp(1.0f - topMargin - vpH, 0.0f, slack);
                 return new Rect(0f, vpY, 1.0f, vpH);
             }

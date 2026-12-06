@@ -2059,7 +2059,7 @@ namespace OngekiAndroidShim
             float h = Screen.height;
             bool isLand = w > h;
             float minDim = Mathf.Min(w, h);
-            float effTopSafe = Mathf.Clamp(OngekiSettings.GetAutoTopCutoutFraction() + OngekiSettings.TopSafeMargin, 0f, 0.12f);
+            float effTopSafe = Mathf.Clamp(Mathf.Max(OngekiSettings.GetAutoTopCutoutFraction(), OngekiSettings.TopSafeMargin), 0f, 0.08f);
             float topY = 4f + h * effTopSafe;
             float topH = isLand ? Mathf.Clamp(minDim * 0.058f, 34f, 84f) : Mathf.Clamp(h * 0.030f, 28f, 80f);
 
