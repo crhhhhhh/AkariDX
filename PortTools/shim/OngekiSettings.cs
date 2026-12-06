@@ -57,7 +57,9 @@ namespace OngekiAndroidShim
         // Lite Battle Mode (CPU offload for 64-bit-only Tango phones like Snapdragon 8 Elite):
         // hides additive 3D stage scenery & 3D character skinning during 33_PlayMusic while keeping notes/lanes/HUD 100% intact.
         public static bool LiteBattleMode = false;
-        // Landscape mode: rotates to horizontal with centered 9:16 game viewport and large split left/right arcade controls (default ON)
+        // Screen orientation: AutoRotateMode=true follows device rotation seamlessly between Landscape & Portrait (default ON);
+        // when AutoRotateMode=false, LandscapeMode locks Landscape (true) or Portrait (false).
+        public static bool AutoRotateMode = true;
         public static bool LandscapeMode = true;
         // Key layout: true = LW/RW wide horizontal bars above 3 wider RGB keys; false = classic 4-key single row (LW+L1..L3 / R1..R3+RW)
         public static bool SideWallAboveKeys = true;
@@ -242,6 +244,7 @@ namespace OngekiAndroidShim
                     else if (k == "GraphicsQuality") GraphicsQuality = Mathf.Clamp(ParseInt(v, GraphicsQuality), 0, 2);
                     else if (k == "RenderResolutionPreset") RenderResolutionPreset = SanitizeResPreset(ParseInt(v, RenderResolutionPreset));
                     else if (k == "LiteBattleMode") LiteBattleMode = ParseBool(v, LiteBattleMode);
+                    else if (k == "AutoRotateMode") AutoRotateMode = ParseBool(v, AutoRotateMode);
                     else if (k == "LandscapeMode") LandscapeMode = ParseBool(v, LandscapeMode);
                     else if (k == "SideWallAboveKeys") SideWallAboveKeys = ParseBool(v, SideWallAboveKeys);
                     else if (k == "Use1080pRender") RenderResolutionPreset = ParseBool(v, true) ? 1080 : 0;
@@ -320,7 +323,10 @@ namespace OngekiAndroidShim
                 shortOut = nw;
                 longOut = nh;
             }
-            if (LandscapeMode)
+            bool wantLand = AutoRotateMode
+                ? ((Screen.width > 0 && Screen.height > 0) ? (Screen.width > Screen.height) : LandscapeMode)
+                : LandscapeMode;
+            if (wantLand)
             {
                 outW = longOut;
                 outH = shortOut;
@@ -332,27 +338,49 @@ namespace OngekiAndroidShim
             }
         }
 
+        private static void SetAndroidRequestedOrientation(int requestedOrientation)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                {
+                    AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
+                    if (act != null)
+                        act.Call("setRequestedOrientation", requestedOrientation);
+                }
+            }
+            catch { }
+#endif
+        }
+
         public static void ApplyOrientation()
         {
             try
             {
-                if (LandscapeMode)
+                if (AutoRotateMode)
+                {
+                    Screen.autorotateToPortrait = true;
+                    Screen.autorotateToPortraitUpsideDown = true;
+                    Screen.autorotateToLandscapeLeft = true;
+                    Screen.autorotateToLandscapeRight = true;
+                    Screen.orientation = ScreenOrientation.AutoRotation;
+                    // ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR (10): rotates seamlessly with device orientation!
+                    SetAndroidRequestedOrientation(10);
+                }
+                else if (LandscapeMode)
                 {
                     Screen.autorotateToPortrait = false;
                     Screen.autorotateToPortraitUpsideDown = false;
                     Screen.autorotateToLandscapeLeft = true;
                     Screen.autorotateToLandscapeRight = true;
-                    if (Screen.orientation != ScreenOrientation.LandscapeLeft &&
-                        Screen.orientation != ScreenOrientation.LandscapeRight &&
-                        Screen.orientation != ScreenOrientation.AutoRotation)
-                    {
-                        Screen.orientation = ScreenOrientation.LandscapeLeft;
-                    }
-                    else if (Screen.width < Screen.height)
+                    if (Screen.width < Screen.height)
                     {
                         Screen.orientation = ScreenOrientation.LandscapeLeft;
                     }
                     Screen.orientation = ScreenOrientation.AutoRotation;
+                    // ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE (6)
+                    SetAndroidRequestedOrientation(6);
                 }
                 else
                 {
@@ -361,7 +389,34 @@ namespace OngekiAndroidShim
                     Screen.autorotateToLandscapeLeft = false;
                     Screen.autorotateToLandscapeRight = false;
                     Screen.orientation = ScreenOrientation.Portrait;
+                    // ActivityInfo.SCREEN_ORIENTATION_PORTRAIT (1)
+                    SetAndroidRequestedOrientation(1);
                 }
+            }
+            catch { }
+        }
+
+        public static void OnScreenDimensionsChanged()
+        {
+            try
+            {
+                if (Screen.width <= 0 || Screen.height <= 0) return;
+                if (AutoRotateMode)
+                {
+                    LandscapeMode = (Screen.width > Screen.height);
+                }
+                if (RenderResolutionPreset > 0)
+                {
+                    int targetW, targetH;
+                    ComputeTargetResolution(RenderResolutionPreset, out targetW, out targetH);
+                    if (targetW > 0 && targetH > 0 &&
+                        (Math.Abs(Screen.width - targetW) > 4 || Math.Abs(Screen.height - targetH) > 4))
+                    {
+                        Screen.SetResolution(targetW, targetH, true);
+                        Debug.Log("[OngekiSettings] AutoRotate Resolution -> " + targetW + "x" + targetH);
+                    }
+                }
+                ApplyCameraOptimization(true);
             }
             catch { }
         }
@@ -794,6 +849,7 @@ namespace OngekiAndroidShim
                 sb.AppendLine("GraphicsQuality=" + GraphicsQuality.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("RenderResolutionPreset=" + RenderResolutionPreset.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("LiteBattleMode=" + (LiteBattleMode ? "1" : "0"));
+                sb.AppendLine("AutoRotateMode=" + (AutoRotateMode ? "1" : "0"));
                 sb.AppendLine("LandscapeMode=" + (LandscapeMode ? "1" : "0"));
                 sb.AppendLine("SideWallAboveKeys=" + (SideWallAboveKeys ? "1" : "0"));
                 sb.AppendLine("OptionEnabled=" + (OptionEnabled ? "1" : "0"));

@@ -1389,9 +1389,21 @@ namespace OngekiAndroidShim
         {
             if (Screen.width != _lastScreenW || Screen.height != _lastScreenH)
             {
+                bool hadPrev = (_lastScreenW > 0 && _lastScreenH > 0);
+                bool prevLand = (_lastScreenW > _lastScreenH);
                 _lastScreenW = Screen.width;
                 _lastScreenH = Screen.height;
-                OngekiSettings.ApplyCameraOptimization();
+                bool nowLand = (Screen.width > Screen.height);
+                _leverFingerId = -1;
+                _scrollFingerId = -1;
+                _scrollVelY = 0f;
+                _settingsScroll = Vector2.zero;
+                OngekiSettings.OnScreenDimensionsChanged();
+                ScheduleBattleOptimization();
+                if (hadPrev && prevLand != nowLand)
+                {
+                    ShowHudToast(nowLand ? "已自动切换：横屏双侧模式" : "已自动切换：竖屏大按键模式");
+                }
             }
             _fpsAccum += Time.unscaledDeltaTime;
             _fpsFrames++;
@@ -2719,7 +2731,7 @@ namespace OngekiAndroidShim
             float totalH = 1200f;
             if (_settingsTab == 0) totalH = 17.5f * (rowH + gap) + 120f;
             else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 11.2f) * (rowH + gap) + 120f;
-            else if (_settingsTab == 2) totalH = 17.8f * (rowH + gap) + 140f;
+            else if (_settingsTab == 2) totalH = 18.6f * (rowH + gap) + 140f;
             else if (_settingsTab == 3) totalH = 18.5f * (rowH + gap) + 160f;
             else if (_settingsTab == 4) totalH = (19 + ModLoader.Entries.Count) * (rowH + gap) + 200f;
 
@@ -2941,15 +2953,34 @@ namespace OngekiAndroidShim
             {
                 // ---- TAB 2: TOUCH & LEVER FEEL ----
                 // Card 1: Screen & Deck Mode
-                float t1H = cardPad * 2f + rowH * 0.95f + 4f * (rowH + gap);
+                float t1H = cardPad * 2f + rowH * 0.95f + rowH * 0.72f + 4f * (rowH + gap);
                 DrawCardFrame(0, y, innerW, t1H, rowH, "画面方向与机台布局", cPink);
                 float cy = y + cardPad + rowH * 0.95f;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "横屏双侧大按键模式 (默认推荐)",
-                    OngekiSettings.LandscapeMode, OngekiSettings.LandscapeMode ? "横屏默认" : "竖屏模式"))
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "屏幕方向模式 (翻转设备可自动切换横竖屏布局)", subLabelStyle);
+                cy += rowH * 0.72f;
+                float omW = (cardInnerW - 16f) / 3f;
+                if (GUI.Button(new Rect(cardPad, cy, omW, rowH), "跟随自动翻转",
+                    OngekiSettings.AutoRotateMode ? _cachedActiveTabStyle : bStyle))
                 {
-                    OngekiSettings.LandscapeMode = !OngekiSettings.LandscapeMode;
+                    OngekiSettings.AutoRotateMode = true;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast(OngekiSettings.LandscapeMode ? "已切换横屏模式（两侧超大按键 + 双侧同步摇杆）" : "已切换回竖屏模式（已放大竖屏按键）");
+                    ShowToast("已开启：横竖屏自动翻转切换");
+                }
+                if (GUI.Button(new Rect(cardPad + omW + 8f, cy, omW, rowH), "锁定横屏",
+                    (!OngekiSettings.AutoRotateMode && OngekiSettings.LandscapeMode) ? _cachedActiveTabStyle : bStyle))
+                {
+                    OngekiSettings.AutoRotateMode = false;
+                    OngekiSettings.LandscapeMode = true;
+                    OngekiSettings.SaveToDisk(false);
+                    ShowToast("已锁定横屏双侧大按键模式");
+                }
+                if (GUI.Button(new Rect(cardPad + (omW + 8f) * 2f, cy, omW, rowH), "锁定竖屏",
+                    (!OngekiSettings.AutoRotateMode && !OngekiSettings.LandscapeMode) ? _cachedActiveTabStyle : bStyle))
+                {
+                    OngekiSettings.AutoRotateMode = false;
+                    OngekiSettings.LandscapeMode = false;
+                    OngekiSettings.SaveToDisk(false);
+                    ShowToast("已锁定竖屏大按键模式");
                 }
                 cy += rowH + gap;
                 if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "侧键布局样式 (上置宽条 / 经典并排)",
