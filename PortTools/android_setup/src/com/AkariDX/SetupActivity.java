@@ -70,6 +70,8 @@ public class SetupActivity extends Activity {
     private TextView tvPcDataStatus;
     private Button btnPickFile;
     private Button btnScanDownload;
+    private Button btnPickGameFile;
+    private Button btnRefreshStatus;
     private LinearLayout progressCard;
     private ProgressBar progressBar;
     private TextView tvProgressTitle;
@@ -327,7 +329,7 @@ public class SetupActivity extends Activity {
             // Title + subtitle + feature pills
             float padX = 18f * density;
             c.drawText("AkariDX", padX, 36f * density, pTitle);
-            c.drawText("资源导入向导 · 导入完成后下次直进游戏", padX, 58f * density, pSub);
+            c.drawText("资源导入向导", padX, 58f * density, pSub);
 
             String[] badges = new String[] { "Ver. 1.50", "@Roxycrhhh", "B站 675277794" };
             float bx = padX;
@@ -403,16 +405,29 @@ public class SetupActivity extends Activity {
         int maxW = Math.min(getResources().getDisplayMetrics().widthPixels - dp(36), dp(640));
         outer.addView(col, new LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // ONGEKI Re:Fresh Hero Banner
+        // AkariDX Hero Banner
         FreshHeroBanner banner = new FreshHeroBanner(this);
         LinearLayout.LayoutParams banLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(108));
-        banLp.bottomMargin = dp(16);
+        banLp.bottomMargin = dp(12);
         col.addView(banner, banLp);
+
+        // Legal Disclaimer Banner
+        TextView tvNotice = new TextView(this);
+        tvNotice.setText("声明：本软件不提供游戏本体，请自行准备 PC 端资源后导入。");
+        tvNotice.setTextColor(Color.parseColor("#FDE68A"));
+        tvNotice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvNotice.setLineSpacing(dp(2), 1.0f);
+        tvNotice.setPadding(dp(14), dp(10), dp(14), dp(10));
+        tvNotice.setBackground(roundBox(Color.parseColor("#2A1F0A"), Color.parseColor("#D97706"), 1, 12));
+        LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        noticeLp.bottomMargin = dp(12);
+        col.addView(tvNotice, noticeLp);
 
         // Card 1: Storage Permission
         LinearLayout permCard = makeCard(col);
-        makeSectionTitle(permCard, "1. 存储访问权限");
+        makeSectionTitle(permCard, "1. 存储权限");
         tvPermStatus = new TextView(this);
         tvPermStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         tvPermStatus.setTextColor(Color.parseColor("#E2E8F0"));
@@ -431,50 +446,31 @@ public class SetupActivity extends Activity {
             }
         });
 
-        // Card 2: Resource Status
-        LinearLayout statCard = makeCard(col);
-        makeSectionTitle(statCard, "2. 资源就绪状态");
+        // Card 2: Android Core Runtime Pack (OBB + GLES3 Overrides)
+        LinearLayout coreCard = makeCard(col);
+        makeSectionTitle(coreCard, "2. 安卓核心包");
 
         tvObbStatus = new TextView(this);
         tvObbStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        tvObbStatus.setPadding(0, dp(3), 0, dp(3));
-        statCard.addView(tvObbStatus);
+        tvObbStatus.setPadding(0, dp(2), 0, dp(2));
+        coreCard.addView(tvObbStatus);
 
         tvOverrideStatus = new TextView(this);
         tvOverrideStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        tvOverrideStatus.setPadding(0, dp(3), 0, dp(3));
-        statCard.addView(tvOverrideStatus);
+        tvOverrideStatus.setPadding(0, dp(2), 0, dp(10));
+        coreCard.addView(tvOverrideStatus);
 
-        tvPcDataStatus = new TextView(this);
-        tvPcDataStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tvPcDataStatus.setPadding(0, dp(3), 0, dp(3));
-        statCard.addView(tvPcDataStatus);
-
-        // Card 3: Import Actions
-        LinearLayout impCard = makeCard(col);
-        makeSectionTitle(impCard, "3. 导入并自动释放资源");
-
-        TextView impHint = new TextView(this);
-        impHint.setText("依次选择下载好的核心资源包（含 OBB 与覆写包）和 PC 资源包（含 StreamingAssets / option），软件会自动释放到对应目录，导入完毕后以后打开直接进游戏。");
-        impHint.setTextColor(Color.parseColor("#94A3B8"));
-        impHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        impHint.setLineSpacing(dp(3), 1.0f);
-        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.bottomMargin = dp(12);
-        impCard.addView(impHint, hintLp);
-
-        btnPickFile = makeStyledButton("选择资源压缩包 (.zip / .obb) 导入",
+        btnPickFile = makeStyledButton("导入核心包 (.zip / .obb)",
                 Color.parseColor("#E11D74"), Color.parseColor("#F472B6"), Color.WHITE);
         LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pickLp.bottomMargin = dp(10);
-        impCard.addView(btnPickFile, pickLp);
+        pickLp.bottomMargin = dp(8);
+        coreCard.addView(btnPickFile, pickLp);
         btnPickFile.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!hasStoragePermission()) {
-                    Toast.makeText(SetupActivity.this, "请先授予存储访问权限", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(SetupActivity.this, "请先授予存储权限", Toast.LENGTH_SHORT).show();
                     requestStoragePermissions();
                     return;
                 }
@@ -482,19 +478,77 @@ public class SetupActivity extends Activity {
             }
         });
 
-        btnScanDownload = makeStyledButton("自动扫描 Download 目录并导入",
+        btnScanDownload = makeStyledButton("扫描 Download 目录",
                 Color.parseColor("#1E293B"), Color.parseColor("#38BDF8"), Color.parseColor("#E0F2FE"));
-        impCard.addView(btnScanDownload, new LinearLayout.LayoutParams(
+        coreCard.addView(btnScanDownload, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         btnScanDownload.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!hasStoragePermission()) {
-                    Toast.makeText(SetupActivity.this, "请先授予存储访问权限", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(SetupActivity.this, "请先授予存储权限", Toast.LENGTH_SHORT).show();
                     requestStoragePermissions();
                     return;
                 }
                 scanDownloadAndImport();
+            }
+        });
+
+        // Card 3: Dedicated PC Game Files Section + Concise Tutorial
+        LinearLayout gameCard = makeCard(col);
+        makeSectionTitle(gameCard, "3. 游戏本体文件（需自备）");
+
+        tvPcDataStatus = new TextView(this);
+        tvPcDataStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvPcDataStatus.setPadding(0, dp(2), 0, dp(8));
+        gameCard.addView(tvPcDataStatus);
+
+        TextView tvGuide = new TextView(this);
+        tvGuide.setText(
+                "将 PC 端资源复制或打成 .zip（支持分包）导入，目录示例：\n"
+                + "/sdcard/AkariDX/\n"
+                + "├── mu3_Data/StreamingAssets/  (必选)\n"
+                + "├── option/                    (可选，追加曲包)\n"
+                + "└── android_ab_override/       (核心包生成，勿删)"
+        );
+        tvGuide.setTypeface(Typeface.MONOSPACE);
+        tvGuide.setTextColor(Color.parseColor("#CBD5E1"));
+        tvGuide.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvGuide.setLineSpacing(dp(3), 1.0f);
+        tvGuide.setPadding(dp(12), dp(10), dp(12), dp(10));
+        tvGuide.setBackground(roundBox(Color.parseColor("#0B1328"), Color.parseColor("#253960"), 1, 10));
+        LinearLayout.LayoutParams guideLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        guideLp.bottomMargin = dp(10);
+        gameCard.addView(tvGuide, guideLp);
+
+        btnPickGameFile = makeStyledButton("导入游戏文件 (.zip)",
+                Color.parseColor("#0284C7"), Color.parseColor("#38BDF8"), Color.WHITE);
+        LinearLayout.LayoutParams pickGameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pickGameLp.bottomMargin = dp(8);
+        gameCard.addView(btnPickGameFile, pickGameLp);
+        btnPickGameFile.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!hasStoragePermission()) {
+                    Toast.makeText(SetupActivity.this, "请先授予存储权限", Toast.LENGTH_SHORT).show();
+                    requestStoragePermissions();
+                    return;
+                }
+                openFilePicker();
+            }
+        });
+
+        btnRefreshStatus = makeStyledButton("刷新检测",
+                Color.parseColor("#1E293B"), Color.parseColor("#475569"), Color.parseColor("#CBD5E1"));
+        gameCard.addView(btnRefreshStatus, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        btnRefreshStatus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshStatus();
+                Toast.makeText(SetupActivity.this, "已刷新状态", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -517,20 +571,20 @@ public class SetupActivity extends Activity {
         tvProgressDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         progressCard.addView(tvProgressDetail);
 
-        // Status Log Box
+        // Status Log Box (hidden until an import/scan event occurs)
         tvLogBox = new TextView(this);
         tvLogBox.setTextColor(Color.parseColor("#94A3B8"));
         tvLogBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tvLogBox.setPadding(dp(12), dp(10), dp(12), dp(10));
         tvLogBox.setBackground(roundBox(Color.parseColor("#0F172A"), Color.parseColor("#1E293B"), 1, 10));
-        tvLogBox.setText("提示：OBB 与安卓覆写包释放完成后，还需确保 /sdcard/AkariDX/ 中已放入 PC 原版的 mu3_Data/StreamingAssets 与 option 目录（也可打包成 zip 用上方按钮导入）。");
+        tvLogBox.setVisibility(View.GONE);
         LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        logLp.bottomMargin = dp(16);
+        logLp.bottomMargin = dp(14);
         col.addView(tvLogBox, logLp);
 
         // Launch Button
-        btnLaunchGame = makeStyledButton("进入游戏 (AkariDX)",
+        btnLaunchGame = makeStyledButton("进入游戏",
                 Color.parseColor("#059669"), Color.parseColor("#34D399"), Color.WHITE);
         btnLaunchGame.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         btnLaunchGame.setPadding(dp(16), dp(15), dp(16), dp(15));
@@ -540,12 +594,12 @@ public class SetupActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (!hasStoragePermission()) {
-                    Toast.makeText(SetupActivity.this, "请先授予存储访问权限", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(SetupActivity.this, "请先授予存储权限", Toast.LENGTH_SHORT).show();
                     requestStoragePermissions();
                     return;
                 }
                 if (!isCoreResourcesReady()) {
-                    Toast.makeText(SetupActivity.this, "请先导入核心资源包 (.obb / Android_Pack.zip)", Toast.LENGTH_LONG).show();
+                    Toast.makeText(SetupActivity.this, "请先导入核心包", Toast.LENGTH_LONG).show();
                     return;
                 }
                 launchUnity();
@@ -553,7 +607,7 @@ public class SetupActivity extends Activity {
         });
 
         TextView tvCredit = new TextView(this);
-        tvCredit.setText("AkariDX · @Roxycrhhh · 点击访问 B站主页 (675277794) ›");
+        tvCredit.setText("@Roxycrhhh · B站主页 (675277794) ›");
         tvCredit.setTextColor(Color.parseColor("#38BDF8"));
         tvCredit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tvCredit.setGravity(Gravity.CENTER);
@@ -575,11 +629,11 @@ public class SetupActivity extends Activity {
     private void refreshStatus() {
         boolean permOk = hasStoragePermission();
         if (permOk) {
-            tvPermStatus.setText("✓ 存储权限已就绪");
+            tvPermStatus.setText("✓ 已授权");
             tvPermStatus.setTextColor(Color.parseColor("#4ADE80"));
             btnGrantPerm.setVisibility(View.GONE);
         } else {
-            tvPermStatus.setText("✕ 尚未授予存储权限（导入与读取 /sdcard/AkariDX 必需）");
+            tvPermStatus.setText("✕ 未授权");
             tvPermStatus.setTextColor(Color.parseColor("#FB7185"));
             btnGrantPerm.setVisibility(View.VISIBLE);
         }
@@ -587,10 +641,10 @@ public class SetupActivity extends Activity {
         File obb = getTargetObbFile();
         boolean obbOk = isObbReady();
         if (obbOk) {
-            tvObbStatus.setText(String.format(Locale.US, "✓ 核心 OBB 数据包：已就绪 (%.2f GB)", obb.length() / (1024.0 * 1024.0 * 1024.0)));
+            tvObbStatus.setText(String.format(Locale.US, "✓ 核心 OBB (%.2f GB)", obb.length() / (1024.0 * 1024.0 * 1024.0)));
             tvObbStatus.setTextColor(Color.parseColor("#4ADE80"));
         } else {
-            tvObbStatus.setText("✕ 核心 OBB 数据包：未导入 (" + OBB_FILENAME + ")");
+            tvObbStatus.setText("✕ 未导入核心 OBB");
             tvObbStatus.setTextColor(Color.parseColor("#FB7185"));
         }
 
@@ -598,20 +652,20 @@ public class SetupActivity extends Activity {
         boolean iniOk = isIniReady();
         boolean ovOk = ovCount >= MIN_OVERRIDE_FILES && iniOk;
         if (ovOk) {
-            tvOverrideStatus.setText("✓ 安卓着色器覆写与配置：已就绪 (" + ovCount + " 个覆写包)");
+            tvOverrideStatus.setText("✓ 着色器覆写 (" + ovCount + " 个)");
             tvOverrideStatus.setTextColor(Color.parseColor("#4ADE80"));
         } else {
-            tvOverrideStatus.setText("✕ 安卓着色器覆写与配置：未就绪 (当前 " + ovCount + " 个文件，mu3.ini=" + (iniOk ? "有" : "缺") + ")");
+            tvOverrideStatus.setText("✕ 着色器覆写缺失 (" + ovCount + " 个，ini=" + (iniOk ? "有" : "缺") + ")");
             tvOverrideStatus.setTextColor(Color.parseColor("#FB7185"));
         }
 
         boolean saOk = isStreamingAssetsReady();
         int optCount = countOptionPacks();
         if (saOk) {
-            tvPcDataStatus.setText("✓ PC 原版数据：已就绪 (StreamingAssets ✓, Option 曲包 " + optCount + " 个)");
+            tvPcDataStatus.setText("✓ 已就绪 (Option 曲包 " + optCount + " 个)");
             tvPcDataStatus.setTextColor(Color.parseColor("#4ADE80"));
         } else {
-            tvPcDataStatus.setText("• PC 原版数据：未检测到 mu3_Data/StreamingAssets（导入完上方压缩包后，也可导入 PC 数据 zip 或手动复制）");
+            tvPcDataStatus.setText("✕ 未检测到游戏文件");
             tvPcDataStatus.setTextColor(Color.parseColor("#FBBF24"));
         }
 
@@ -620,6 +674,8 @@ public class SetupActivity extends Activity {
         btnLaunchGame.setAlpha(canLaunch ? 1.0f : 0.45f);
         btnPickFile.setEnabled(!isExtracting.get());
         btnScanDownload.setEnabled(!isExtracting.get());
+        if (btnPickGameFile != null) btnPickGameFile.setEnabled(!isExtracting.get());
+        if (btnRefreshStatus != null) btnRefreshStatus.setEnabled(!isExtracting.get());
     }
 
     private void requestStoragePermissions() {
@@ -728,8 +784,9 @@ public class SetupActivity extends Activity {
             }
         }
         if (found == null) {
-            tvLogBox.setText("未在 Download 目录找到 AkariDX 资源压缩包或 .obb 文件。\n请点击上方粉色按钮，手动选择你保存压缩包的位置。");
-            Toast.makeText(this, "Download 目录未发现资源包，请手动选择文件", Toast.LENGTH_LONG).show();
+            tvLogBox.setVisibility(View.VISIBLE);
+            tvLogBox.setText("Download 目录未找到资源包，请手动选择文件。");
+            Toast.makeText(this, "Download 目录未发现资源包", Toast.LENGTH_LONG).show();
             return;
         }
         startImportFromFile(found);
@@ -813,8 +870,9 @@ public class SetupActivity extends Activity {
                 tvProgressTitle.setText(title);
                 progressBar.setIndeterminate(false);
                 progressBar.setProgress(0);
-                tvProgressDetail.setText("正在初始化读取流...");
-                tvLogBox.setText("正在后台高速释放资源，请保持应用在前台...");
+                tvProgressDetail.setText("准备解压...");
+                tvLogBox.setVisibility(View.VISIBLE);
+                tvLogBox.setText("正在导入，请保持在前台...");
                 refreshStatus();
             }
         });
@@ -1083,9 +1141,10 @@ public class SetupActivity extends Activity {
                 tvProgressDetail.setText(summary);
                 refreshStatus();
 
+                tvLogBox.setVisibility(View.VISIBLE);
                 if (isCoreResourcesReady() && isStreamingAssetsReady() && !forceSetup) {
-                    tvLogBox.setText(summary + "\n全部数据已就绪，正在自动启动游戏（下次打开将不再弹出此界面）...");
-                    Toast.makeText(SetupActivity.this, "资源导入完成，正在进入游戏...", Toast.LENGTH_SHORT).show();
+                    tvLogBox.setText(summary + " 正在进入游戏...");
+                    Toast.makeText(SetupActivity.this, "导入完成，正在进入游戏...", Toast.LENGTH_SHORT).show();
                     uiHandler.postDelayed(new Runnable() {
                         @Override
                         public void run() {
@@ -1093,10 +1152,10 @@ public class SetupActivity extends Activity {
                         }
                     }, 1000);
                 } else if (isCoreResourcesReady()) {
-                    tvLogBox.setText(summary + "\n核心 OBB 与安卓覆写包已全部就绪！\n如尚未放入 PC 原版数据，可继续点上方按钮导入 PC 数据 zip，或将 mu3_Data/StreamingAssets 与 option 复制到 /sdcard/OngekiDX/ 后点击下方「进入游戏」。");
-                    Toast.makeText(SetupActivity.this, "资源释放完成！", Toast.LENGTH_LONG).show();
+                    tvLogBox.setText(summary + " 核心包已就绪，请导入游戏本体文件或直接进入游戏。");
+                    Toast.makeText(SetupActivity.this, "导入完成", Toast.LENGTH_LONG).show();
                 } else {
-                    tvLogBox.setText(summary + "\n已释放该压缩包内容，请继续导入缺失的条目。");
+                    tvLogBox.setText(summary + " 请继续导入缺失项。");
                 }
             }
         });
@@ -1111,7 +1170,8 @@ public class SetupActivity extends Activity {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 tvProgressTitle.setText("导入失败");
                 tvProgressDetail.setText("错误: " + e.getMessage());
-                tvLogBox.setText("导入出错：" + e.getMessage() + "\n请确认存储空间充足（至少 4 GB）且压缩包未损坏后重试。");
+                tvLogBox.setVisibility(View.VISIBLE);
+                tvLogBox.setText("导入失败：" + e.getMessage());
                 Toast.makeText(SetupActivity.this, "导入失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 refreshStatus();
             }

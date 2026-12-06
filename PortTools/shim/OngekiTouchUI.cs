@@ -2548,13 +2548,15 @@ namespace OngekiAndroidShim
             GUIStyle fieldStyle = _cachedModalInputStyle;
             GUIStyle bStyle = _cachedModalBtnStyle;
 
-            string[] tabTitles = new string[] { "网络 / Aime", "外接键盘", "触控 / 手感", "音频 / 系统", "扩展 / Mod" };
+            string[] tabTitles = new string[] { "网络 / Aime", "外接键盘", "触控 / 手感", "音频 / 系统", "扩展 / Mod", "关于" };
+            string[] portraitTabTitles = new string[] { "网络", "键盘", "触控", "系统", "扩展", "关于" };
             string[] tabSubTitles = new string[] {
-                "ALL.Net 联机 · Aime 卡号 · 按需 NFC 实体读卡",
-                "外接蓝牙/USB 键盘 16 键位与鼠标摇杆设置",
-                "横竖屏双翼布局 · 摇杆灵敏度 · 按键高度与安全区",
-                "音量混音 · 判定偏移 · 3D 画质与极速打歌引擎",
-                "资源导入向导 · Option 扩展曲包 · Mod 加载器"
+                "联机 · Aime · NFC",
+                "USB 手台 · 键位 · 鼠标摇杆",
+                "方向 · 布局 · 摇杆手感",
+                "音量 · 延迟 · 分辨率 · 帧率",
+                "导入向导 · 曲包 · Mod",
+                "作者 · 开源仓库 · 免责声明 · 致谢"
             };
 
             Rect viewRect;
@@ -2583,12 +2585,15 @@ namespace OngekiAndroidShim
                 GUI.Label(new Rect(brandRect.x + 14f, brandRect.y + brandH * 0.52f, brandRect.width - 28f, brandH * 0.34f),
                     "Android · Ver.1.50", _cachedSubTitleStyle);
 
-                // 5 vertical thumb-friendly navigation buttons
-                float navY = brandRect.yMax + 16f;
-                float navH = Mathf.Clamp((sideRect.height - brandH - rowH * 1.8f - 64f) / 5.0f, rowH * 0.95f, rowH * 1.25f);
-                for (int t = 0; t < 5; t++)
+                // 6 vertical thumb-friendly navigation buttons
+                float closeH = rowH * 1.15f;
+                float navY = brandRect.yMax + 14f;
+                float navAvailH = (sideRect.yMax - closeH - 22f) - navY;
+                float navGap = 7f;
+                float navH = Mathf.Clamp((navAvailH - navGap * 5f) / 6.0f, rowH * 0.84f, rowH * 1.14f);
+                for (int t = 0; t < 6; t++)
                 {
-                    Rect nr = new Rect(sideRect.x + 10f, navY + t * (navH + 8f), sideRect.width - 20f, navH);
+                    Rect nr = new Rect(sideRect.x + 10f, navY + t * (navH + navGap), sideRect.width - 20f, navH);
                     bool sel = (_settingsTab == t);
                     if (GUI.Button(nr, tabTitles[t], sel ? _cachedNavActiveStyle : _cachedNavBtnStyle))
                     {
@@ -2610,23 +2615,7 @@ namespace OngekiAndroidShim
                     }
                 }
 
-                // Bottom-left clickable author credit badge + Save & Close pill
-                float closeH = rowH * 1.15f;
-                float creditH = baseFont * 2.65f;
-                float creditY = sideRect.yMax - closeH - creditH - 22f;
-                if (creditY > navY + 5f * (navH + 8f) + 6f)
-                {
-                    Rect credRect = new Rect(sideRect.x + 10f, creditY, sideRect.width - 20f, creditH);
-                    if (GUI.Button(credRect, GUIContent.none, _cachedStatusBadgeStyle))
-                    {
-                        Application.OpenURL("https://space.bilibili.com/675277794");
-                        ShowToast("正在打开 B站主页 (@Roxycrhhh)...");
-                    }
-                    GUI.Label(new Rect(credRect.x + 12f, credRect.y + 4f, credRect.width - 24f, creditH * 0.48f),
-                        "@Roxycrhhh", _cachedSubTitleStyle);
-                    GUI.Label(new Rect(credRect.x + 12f, credRect.y + creditH * 0.48f, credRect.width - 24f, creditH * 0.44f),
-                        "B站主页: 675277794 ›", subLabelStyle);
-                }
+                // Bottom-left Save & Close pill
                 if (GUI.Button(new Rect(sideRect.x + 10f, sideRect.yMax - closeH - 12f, sideRect.width - 20f, closeH),
                     "保存并关闭", _cachedCloseBtnStyle))
                 {
@@ -2674,12 +2663,8 @@ namespace OngekiAndroidShim
                 float closeH = headerH * 0.58f;
                 GUI.Label(new Rect(panelX + 20f, panelY + 10f, panelW - closeW - 44f, headerH * 0.52f),
                     "AkariDX", _cachedTitleStyle);
-                if (GUI.Button(new Rect(panelX + 22f, panelY + 8f + headerH * 0.48f, panelW - closeW - 44f, headerH * 0.40f),
-                    "Ver.1.50 · @Roxycrhhh · B站主页 ›", _cachedSubTitleStyle))
-                {
-                    Application.OpenURL("https://space.bilibili.com/675277794");
-                    ShowToast("正在打开 B站主页 (@Roxycrhhh)...");
-                }
+                GUI.Label(new Rect(panelX + 22f, panelY + 8f + headerH * 0.48f, panelW - closeW - 44f, headerH * 0.40f),
+                    "Android · Ver.1.50", _cachedSubTitleStyle);
 
                 if (GUI.Button(new Rect(panelX + panelW - closeW - 16f, panelY + 5f + (headerH - closeH) * 0.46f, closeW, closeH),
                     "保存并关闭", _cachedCloseBtnStyle))
@@ -2693,11 +2678,11 @@ namespace OngekiAndroidShim
 
                 float tabY = panelY + headerH + 12f;
                 float tabH = baseFont * 2.05f;
-                float tabW = (panelW - 32f) / 5.0f;
-                for (int t = 0; t < 5; t++)
+                float tabW = (panelW - 32f) / 6.0f;
+                for (int t = 0; t < 6; t++)
                 {
                     Rect tr = new Rect(panelX + 16f + t * tabW, tabY, tabW - 5f, tabH);
-                    if (GUI.Button(tr, tabTitles[t], (_settingsTab == t) ? _cachedActiveTabStyle : bStyle))
+                    if (GUI.Button(tr, portraitTabTitles[t], (_settingsTab == t) ? _cachedActiveTabStyle : bStyle))
                     {
                         _settingsTab = t;
                         _settingsScroll = Vector2.zero;
@@ -2730,10 +2715,11 @@ namespace OngekiAndroidShim
             // Compute scrollable height per tab
             float totalH = 1200f;
             if (_settingsTab == 0) totalH = 17.5f * (rowH + gap) + 120f;
-            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 11.2f) * (rowH + gap) + 120f;
+            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 10.2f) * (rowH + gap) + 100f;
             else if (_settingsTab == 2) totalH = 18.6f * (rowH + gap) + 140f;
-            else if (_settingsTab == 3) totalH = 18.5f * (rowH + gap) + 160f;
-            else if (_settingsTab == 4) totalH = (19 + ModLoader.Entries.Count) * (rowH + gap) + 200f;
+            else if (_settingsTab == 3) totalH = 17.8f * (rowH + gap) + 140f;
+            else if (_settingsTab == 4) totalH = (17.6f + ModLoader.Entries.Count) * (rowH + gap) + 180f;
+            else if (_settingsTab == 5) totalH = 15.5f * (rowH + gap) + 160f;
 
             _scrollViewRect = viewRect;
             _scrollMaxY = Mathf.Max(0f, totalH - viewRect.height);
@@ -2763,7 +2749,7 @@ namespace OngekiAndroidShim
                 // ---- TAB 0: NETWORK / KEYCHIP / AIME ----
                 // Card 1: Connection Status & Offline Mode
                 float c1H = cardPad * 2f + rowH * 0.95f + rowH * 1.1f + rowH + gap * 2f;
-                DrawCardFrame(0, y, innerW, c1H, rowH, "联机与账号状态", cCyan);
+                DrawCardFrame(0, y, innerW, c1H, rowH, "联机状态", cCyan);
                 float cy = y + cardPad + rowH * 0.95f;
                 // Rounded status badge with circular live dot
                 Color dotCol = OngekiSettings.ForceOffline ? cGold : (AMDaemonBackend.AllnetAuthOk ? cMint : cPink);
@@ -2775,22 +2761,22 @@ namespace OngekiAndroidShim
                 GUI.color = prevDc;
                 GUI.Label(new Rect(cardPad + 24f + dotSz, cy, cardInnerW - 36f - dotSz, rowH * 1.05f), AMDaemonBackend.NetworkStatusText, labelStyle);
                 cy += rowH * 1.05f + gap;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "强制离线访客模式 (跳过联网等待)",
-                    OngekiSettings.ForceOffline, OngekiSettings.ForceOffline ? "纯离线" : "允许联网"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "强制离线模式",
+                    OngekiSettings.ForceOffline, OngekiSettings.ForceOffline ? "离线" : "联网"))
                 {
                     OngekiSettings.ForceOffline = !OngekiSettings.ForceOffline;
                     OngekiSettings.SaveToDisk(true);
                     AMDaemonBackend.SyncFromSettings();
-                    ShowToast(OngekiSettings.ForceOffline ? "已切换为强制离线模式" : "已允许联网认证");
+                    ShowToast(OngekiSettings.ForceOffline ? "已切换离线模式" : "已允许联网");
                 }
                 y += c1H + gap;
 
                 // Card 2: Aime Card & On-Demand NFC
                 EnsureNfcCapabilityChecked(false);
-                float c2H = cardPad * 2f + rowH * 0.95f + rowH * 0.72f + rowH + rowH + rowH * 1.05f + gap * 2.4f;
-                DrawCardFrame(0, y, innerW, c2H, rowH, "Aime 实体卡与按需 NFC", cPink);
+                float c2H = cardPad * 2f + rowH * 0.95f + rowH * 0.72f + rowH + rowH + rowH * 0.85f + gap * 2.4f;
+                DrawCardFrame(0, y, innerW, c2H, rowH, "Aime 与 NFC", cPink);
                 cy = y + cardPad + rowH * 0.95f;
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "Aime 卡号 (20 位纯数字，同步至 DEVICE/aime.txt)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "Aime 卡号 (20 位)", subLabelStyle);
                 cy += rowH * 0.72f;
                 OngekiSettings.AimeAccessCode = GUI.TextField(new Rect(cardPad, cy, cardInnerW * 0.68f, rowH), OngekiSettings.AimeAccessCode ?? "", 20, fieldStyle);
                 if (GUI.Button(new Rect(cardPad + cardInnerW * 0.70f, cy, cardInnerW * 0.30f, rowH), "随机生成", bStyle))
@@ -2801,60 +2787,60 @@ namespace OngekiAndroidShim
                     ShowToast("已生成新卡号: " + OngekiSettings.AimeAccessCode);
                 }
                 cy += rowH + gap;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "NFC 实体刷卡 (仅刷卡界面开启，打歌自动关闭)",
-                    OngekiSettings.NfcAimeEnabled, OngekiSettings.NfcAimeEnabled ? "按需省电" : "已关闭"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "NFC 实体刷卡",
+                    OngekiSettings.NfcAimeEnabled, OngekiSettings.NfcAimeEnabled ? "开启" : "关闭"))
                 {
                     OngekiSettings.NfcAimeEnabled = !OngekiSettings.NfcAimeEnabled;
                     OngekiSettings.SaveToDisk(false);
                     if (!OngekiSettings.NfcAimeEnabled) SetNfcReaderActive(false);
                     else _nextNfcEnableCheckTime = 0f;
-                    ShowToast(OngekiSettings.NfcAimeEnabled ? "已开启按需 NFC 刷卡（打歌时自动关闭零开销）" : "已关闭 NFC 实体刷卡");
+                    ShowToast(OngekiSettings.NfcAimeEnabled ? "已开启 NFC 刷卡" : "已关闭 NFC 刷卡");
                 }
                 cy += rowH + 6f;
                 string nfcHint;
                 if (!_nfcSupported)
-                    nfcHint = "NFC 状态: 当前设备无 NFC 硬件 (已自动停用，零性能开销)";
+                    nfcHint = "当前设备无 NFC 硬件";
                 else if (!OngekiSettings.NfcAimeEnabled)
-                    nfcHint = "NFC 状态: 已手动关闭";
+                    nfcHint = "NFC 已关闭";
                 else if (!_nfcEnabledCached)
-                    nfcHint = "NFC 状态: 检测到 NFC 硬件，请先在手机系统快捷开关中开启 NFC";
+                    nfcHint = "请在系统设置中开启 NFC";
                 else
-                    nfcHint = "NFC 状态: 已就绪！支持 Aime / Amusement IC(直读卡面20位) / 交通联合卡，打歌自动关闭";
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 1.05f), nfcHint, subLabelStyle);
+                    nfcHint = "NFC 已就绪（刷卡界面自动启用）";
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.85f), nfcHint, subLabelStyle);
                 y += c2H + gap;
 
                 // Card 3: Server & Machine Config
                 float c3H = cardPad * 2f + rowH * 0.95f + 4f * (rowH * 0.70f + rowH + gap * 0.7f);
-                DrawCardFrame(0, y, innerW, c3H, rowH, "ALL.Net / AimeDB 机台配置", cMint);
+                DrawCardFrame(0, y, innerW, c3H, rowH, "服务器配置", cMint);
                 cy = y + cardPad + rowH * 0.95f;
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "ALL.Net 服务器地址 (如 allnet.example.com)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "ALL.Net 服务器", subLabelStyle);
                 cy += rowH * 0.70f;
                 OngekiSettings.AllnetHost = GUI.TextField(new Rect(cardPad, cy, cardInnerW, rowH), OngekiSettings.AllnetHost ?? "", fieldStyle);
                 cy += rowH + gap * 0.7f;
 
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "AimeDB 服务器地址 (留空则同 ALL.Net，端口默认 22345)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "AimeDB 服务器 (留空同上)", subLabelStyle);
                 cy += rowH * 0.70f;
                 OngekiSettings.AimeDbHost = GUI.TextField(new Rect(cardPad, cy, cardInnerW, rowH), OngekiSettings.AimeDbHost ?? "", fieldStyle);
                 cy += rowH + gap * 0.7f;
 
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "机器 Keychip ID (如 A63E-01A99999999)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "Keychip ID", subLabelStyle);
                 cy += rowH * 0.70f;
                 OngekiSettings.KeychipId = GUI.TextField(new Rect(cardPad, cy, cardInnerW, rowH), OngekiSettings.KeychipId ?? "", fieldStyle);
                 cy += rowH + gap * 0.7f;
 
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "主板 Board ID (如 A63E-01A99999999)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.70f), "Board ID", subLabelStyle);
                 cy += rowH * 0.70f;
                 OngekiSettings.BoardId = GUI.TextField(new Rect(cardPad, cy, cardInnerW, rowH), OngekiSettings.BoardId ?? "", fieldStyle);
                 y += c3H + gap * 1.1f;
 
                 // Action buttons: Reconnect ALL.Net & Virtual Aime Tap
-                if (GUI.Button(new Rect(0, y, innerW * 0.485f, rowH * 1.18f), "保存并重新联网认证", _cachedActionCyanStyle))
+                if (GUI.Button(new Rect(0, y, innerW * 0.485f, rowH * 1.18f), "保存并重连", _cachedActionCyanStyle))
                 {
                     OngekiSettings.SaveToDisk(true);
                     AMDaemonBackend.ReloadNetworkAndReconnect();
-                    ShowToast("已同步 segatools.ini 并重新发起 ALL.Net 认证");
+                    ShowToast("已重新发起联网认证");
                 }
-                if (GUI.Button(new Rect(innerW * 0.515f, y, innerW * 0.485f, rowH * 1.18f), "立即虚拟刷卡 (AIME)", _cachedActionMintStyle))
+                if (GUI.Button(new Rect(innerW * 0.515f, y, innerW * 0.485f, rowH * 1.18f), "虚拟刷卡 (AIME)", _cachedActionMintStyle))
                 {
                     OngekiSettings.SaveToDisk(true);
                     AMDaemonBackend.SyncFromSettings();
@@ -2866,8 +2852,8 @@ namespace OngekiAndroidShim
             else if (_settingsTab == 1)
             {
                 // ---- TAB 1: USB ARCADE CONTROLLER & EXTERNAL KEYBOARD ----
-                float usbCardH = cardPad * 2f + rowH * 0.95f + rowH * 2.85f + gap * 2.2f;
-                DrawCardFrame(0, y, innerW, usbCardH, rowH, "USB 手台直连 (源控 Lite / 通用复合 HID)", cPink);
+                float usbCardH = cardPad * 2f + rowH * 0.95f + rowH * 2.05f + gap * 1.5f;
+                DrawCardFrame(0, y, innerW, usbCardH, rowH, "USB 手台直连", cPink);
                 float ucy = y + cardPad + rowH * 0.95f;
                 GUI.Box(new Rect(cardPad, ucy, cardInnerW, rowH * 0.96f), GUIContent.none, _cachedStatusBadgeStyle);
                 float uDotSz = Mathf.Clamp(rowH * 0.25f, 10f, 18f);
@@ -2876,24 +2862,21 @@ namespace OngekiAndroidShim
                 GUI.DrawTexture(new Rect(cardPad + 14f, ucy + (rowH * 0.96f - uDotSz) * 0.5f, uDotSz, uDotSz), _texDot);
                 GUI.color = uPrevC;
                 GUI.Label(new Rect(cardPad + 24f + uDotSz, ucy, cardInnerW - 36f - uDotSz, rowH * 0.96f),
-                    _usbHidConnected ? (_usbHidStatus + " (包: " + _usbHidPackets + ")") : _usbHidStatus, labelStyle);
-                ucy += rowH + gap * 0.6f;
-                GUI.Label(new Rect(cardPad, ucy, cardInnerW, rowH * 0.72f),
-                    "支持源控 Lite 等单接口复合键鼠手台 1000Hz 直读（不影响普通蓝牙/USB 键鼠使用）", subLabelStyle);
-                ucy += rowH * 0.76f + gap * 0.5f;
-                if (GUI.Button(new Rect(cardPad, ucy, cardInnerW * 0.56f, rowH), "扫描并直连 USB 手台 (HID)", _cachedActionCyanStyle))
+                    _usbHidConnected ? (_usbHidStatus + " (" + _usbHidPackets + ")") : _usbHidStatus, labelStyle);
+                ucy += rowH + gap * 0.7f;
+                if (GUI.Button(new Rect(cardPad, ucy, cardInnerW * 0.56f, rowH), "扫描连接 USB 手台", _cachedActionCyanStyle))
                     TriggerManualUsbHidConnect();
-                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.59f, ucy, cardInnerW * 0.41f, rowH), "断开 USB 直连", bStyle))
+                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.59f, ucy, cardInnerW * 0.41f, rowH), "断开", bStyle))
                     TriggerUsbHidDisconnect();
                 y += usbCardH + gap;
 
                 float kbCardH = cardPad * 2f + rowH * 1.85f + KeySlotNames.Length * (rowH + 6f);
-                DrawCardFrame(0, y, innerW, kbCardH, rowH, "外接蓝牙/USB 键盘映射", cCyan);
+                DrawCardFrame(0, y, innerW, kbCardH, rowH, "键盘映射", cCyan);
                 float cy = y + cardPad + rowH * 0.92f;
                 GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.80f),
                     _rebindingSlot >= 0
-                        ? ("正在录制【" + KeySlotNames[_rebindingSlot] + "】，请按键盘任意键 (ESC取消)...")
-                        : "点击右侧按钮后，按外接键盘任意键即可完成改键：",
+                        ? ("请按新键【" + KeySlotNames[_rebindingSlot] + "】(ESC 取消)")
+                        : "点击右侧按钮改键",
                     _rebindingSlot >= 0 ? _cachedSubTitleStyle : subLabelStyle);
                 cy += rowH * 0.88f;
 
@@ -2919,16 +2902,16 @@ namespace OngekiAndroidShim
                 y += kbCardH + gap;
 
                 float kmCardH = cardPad * 2f + rowH * 0.95f + rowH * 3.85f + gap * 3f;
-                DrawCardFrame(0, y, innerW, kmCardH, rowH, "键盘摇杆与外接鼠标 / 键鼠手台", cMint);
+                DrawCardFrame(0, y, innerW, kmCardH, rowH, "键盘与鼠标摇杆", cMint);
                 cy = y + cardPad + rowH * 0.95f;
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("键盘摇杆移动速度: {0:F1}x", OngekiSettings.KeyLeverSpeed),
+                    string.Format("键盘摇杆速度: {0:F1}x", OngekiSettings.KeyLeverSpeed),
                     (OngekiSettings.KeyLeverSpeed - 0.6f) / 4.4f,
                     delegate { OngekiSettings.KeyLeverSpeed = Mathf.Clamp(OngekiSettings.KeyLeverSpeed - 0.2f, 0.6f, 5.0f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.KeyLeverSpeed = Mathf.Clamp(OngekiSettings.KeyLeverSpeed + 0.2f, 0.6f, 5.0f); OngekiSettings.SaveToDisk(false); }) + gap;
 
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "外接鼠标 / 模拟键鼠手台摇杆 (原生无边界捕获)",
-                    OngekiSettings.MouseLeverEnabled, OngekiSettings.MouseLeverEnabled ? "已开启" : "已关闭"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "外接鼠标摇杆",
+                    OngekiSettings.MouseLeverEnabled, OngekiSettings.MouseLeverEnabled ? "开启" : "关闭"))
                 {
                     OngekiSettings.MouseLeverEnabled = !OngekiSettings.MouseLeverEnabled;
                     OngekiSettings.SaveToDisk(false);
@@ -2936,17 +2919,17 @@ namespace OngekiAndroidShim
                 cy += rowH + gap * 0.6f;
 
                 string mStat = (_mouseEventCountCached > 0)
-                    ? string.Format("摇杆信号: 已检测到移动 ({0} 次{1}) · 可在「触控/手感」调节灵敏度与反转",
-                        _mouseEventCountCached, _mouseCapturedCached ? " / 原始相对位移已捕获" : "")
-                    : "摇杆信号: 等待手台/鼠标移动...（拨动摇杆后自动启用无边界捕获）";
+                    ? string.Format("鼠标信号: 已检测 ({0} 次{1})",
+                        _mouseEventCountCached, _mouseCapturedCached ? " / 已捕获" : "")
+                    : "鼠标信号: 等待移动...";
                 GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), mStat, subLabelStyle);
                 cy += rowH * 0.75f + gap * 0.8f;
 
-                if (GUI.Button(new Rect(cardPad, cy, cardInnerW * 0.52f, rowH), "恢复默认键位 (ASDF / JKL;)", _cachedCloseBtnStyle))
+                if (GUI.Button(new Rect(cardPad, cy, cardInnerW * 0.48f, rowH), "恢复默认键位", _cachedCloseBtnStyle))
                 {
                     OngekiSettings.ResetDefaultKeys();
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast("已恢复默认键盘键位");
+                    ShowToast("已恢复默认键位");
                 }
             }
             else if (_settingsTab == 2)
@@ -2954,17 +2937,17 @@ namespace OngekiAndroidShim
                 // ---- TAB 2: TOUCH & LEVER FEEL ----
                 // Card 1: Screen & Deck Mode
                 float t1H = cardPad * 2f + rowH * 0.95f + rowH * 0.72f + 4f * (rowH + gap);
-                DrawCardFrame(0, y, innerW, t1H, rowH, "画面方向与机台布局", cPink);
+                DrawCardFrame(0, y, innerW, t1H, rowH, "画面与布局", cPink);
                 float cy = y + cardPad + rowH * 0.95f;
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "屏幕方向模式 (翻转设备可自动切换横竖屏布局)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "屏幕方向", subLabelStyle);
                 cy += rowH * 0.72f;
                 float omW = (cardInnerW - 16f) / 3f;
-                if (GUI.Button(new Rect(cardPad, cy, omW, rowH), "跟随自动翻转",
+                if (GUI.Button(new Rect(cardPad, cy, omW, rowH), "自动翻转",
                     OngekiSettings.AutoRotateMode ? _cachedActiveTabStyle : bStyle))
                 {
                     OngekiSettings.AutoRotateMode = true;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast("已开启：横竖屏自动翻转切换");
+                    ShowToast("已开启自动翻转");
                 }
                 if (GUI.Button(new Rect(cardPad + omW + 8f, cy, omW, rowH), "锁定横屏",
                     (!OngekiSettings.AutoRotateMode && OngekiSettings.LandscapeMode) ? _cachedActiveTabStyle : bStyle))
@@ -2972,7 +2955,7 @@ namespace OngekiAndroidShim
                     OngekiSettings.AutoRotateMode = false;
                     OngekiSettings.LandscapeMode = true;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast("已锁定横屏双侧大按键模式");
+                    ShowToast("已锁定横屏");
                 }
                 if (GUI.Button(new Rect(cardPad + (omW + 8f) * 2f, cy, omW, rowH), "锁定竖屏",
                     (!OngekiSettings.AutoRotateMode && !OngekiSettings.LandscapeMode) ? _cachedActiveTabStyle : bStyle))
@@ -2980,26 +2963,26 @@ namespace OngekiAndroidShim
                     OngekiSettings.AutoRotateMode = false;
                     OngekiSettings.LandscapeMode = false;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast("已锁定竖屏大按键模式");
+                    ShowToast("已锁定竖屏");
                 }
                 cy += rowH + gap;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "侧键布局样式 (上置宽条 / 经典并排)",
-                    OngekiSettings.SideWallAboveKeys, OngekiSettings.SideWallAboveKeys ? "上置侧键 (3+1)" : "经典并排 (4键)"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "侧键样式",
+                    OngekiSettings.SideWallAboveKeys, OngekiSettings.SideWallAboveKeys ? "上置宽条" : "经典并排"))
                 {
                     OngekiSettings.SideWallAboveKeys = !OngekiSettings.SideWallAboveKeys;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast(OngekiSettings.SideWallAboveKeys ? "已切换：底部 3 红绿蓝 + 上置 LW/RW 侧键" : "已切换：经典 4 键并排布局");
+                    ShowToast(OngekiSettings.SideWallAboveKeys ? "已切换上置侧键" : "已切换经典并排");
                 }
                 cy += rowH + gap;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "屏幕虚拟触控按键与摇杆条",
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "虚拟按键",
                     OngekiSettings.ShowTouchControls, OngekiSettings.ShowTouchControls ? "显示" : "隐藏"))
                 {
                     OngekiSettings.ShowTouchControls = !OngekiSettings.ShowTouchControls;
                     OngekiSettings.SaveToDisk(false);
                 }
                 cy += rowH + gap;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "宽屏/横屏两侧机台装饰边框遮罩",
-                    OngekiSettings.ShowPillarbox, OngekiSettings.ShowPillarbox ? "已开启" : "已关闭"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "两侧遮罩",
+                    OngekiSettings.ShowPillarbox, OngekiSettings.ShowPillarbox ? "开启" : "关闭"))
                 {
                     OngekiSettings.ShowPillarbox = !OngekiSettings.ShowPillarbox;
                     OngekiSettings.SaveToDisk(false);
@@ -3008,24 +2991,24 @@ namespace OngekiAndroidShim
 
                 // Card 2: Lever Tuning
                 float t2H = cardPad * 2f + rowH * 0.95f + 3f * (rowH + gap);
-                DrawCardFrame(0, y, innerW, t2H, rowH, "摇杆手感调校", cCyan);
+                DrawCardFrame(0, y, innerW, t2H, rowH, "摇杆调校", cCyan);
                 cy = y + cardPad + rowH * 0.95f;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "摇杆操控模式 (绝对指哪到哪 / 相对微调)",
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "摇杆模式",
                     OngekiSettings.LeverRelativeMode, OngekiSettings.LeverRelativeMode ? "相对滑动" : "绝对位置"))
                 {
                     OngekiSettings.LeverRelativeMode = !OngekiSettings.LeverRelativeMode;
                     OngekiSettings.SaveToDisk(false);
                 }
                 cy += rowH + gap;
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "摇杆方向反转",
-                    OngekiSettings.LeverInvert, OngekiSettings.LeverInvert ? "已反转" : "正常方向"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "方向反转",
+                    OngekiSettings.LeverInvert, OngekiSettings.LeverInvert ? "反转" : "正常"))
                 {
                     OngekiSettings.LeverInvert = !OngekiSettings.LeverInvert;
                     OngekiSettings.SaveToDisk(false);
                 }
                 cy += rowH + gap;
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("摇杆灵敏度: {0:F2}x", OngekiSettings.LeverSensitivity),
+                    string.Format("灵敏度: {0:F2}x", OngekiSettings.LeverSensitivity),
                     (OngekiSettings.LeverSensitivity - 0.5f) / 2.0f,
                     delegate { OngekiSettings.LeverSensitivity = Mathf.Clamp(OngekiSettings.LeverSensitivity - 0.1f, 0.5f, 2.5f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.LeverSensitivity = Mathf.Clamp(OngekiSettings.LeverSensitivity + 0.1f, 0.5f, 2.5f); OngekiSettings.SaveToDisk(false); });
@@ -3033,34 +3016,34 @@ namespace OngekiAndroidShim
 
                 // Card 3: Pad & Safe Area Geometry
                 float t3H = cardPad * 2f + rowH * 0.95f + 5f * (rowH + gap);
-                DrawCardFrame(0, y, innerW, t3H, rowH, "按键几何与挖孔避让", cMint);
+                DrawCardFrame(0, y, innerW, t3H, rowH, "按键与安全区", cMint);
                 cy = y + cardPad + rowH * 0.95f;
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("按键静息透明度: {0:F0}%", OngekiSettings.PadOpacity * 100f),
+                    string.Format("按键透明度: {0:F0}%", OngekiSettings.PadOpacity * 100f),
                     OngekiSettings.PadOpacity / 0.80f,
                     delegate { OngekiSettings.PadOpacity = Mathf.Clamp(OngekiSettings.PadOpacity - 0.05f, 0.0f, 0.80f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.PadOpacity = Mathf.Clamp(OngekiSettings.PadOpacity + 0.05f, 0.0f, 0.80f); OngekiSettings.SaveToDisk(false); }) + gap;
 
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("底部按键高度: {0:F0}%", OngekiSettings.PadHeight * 100f),
+                    string.Format("按键高度: {0:F0}%", OngekiSettings.PadHeight * 100f),
                     (OngekiSettings.PadHeight - 0.12f) / 0.14f,
                     delegate { OngekiSettings.PadHeight = Mathf.Clamp(OngekiSettings.PadHeight - 0.01f, 0.12f, 0.26f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.PadHeight = Mathf.Clamp(OngekiSettings.PadHeight + 0.01f, 0.12f, 0.26f); OngekiSettings.SaveToDisk(false); }) + gap;
 
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("摇杆条高度: {0:F0}%", OngekiSettings.LeverHeight * 100f),
+                    string.Format("摇杆高度: {0:F0}%", OngekiSettings.LeverHeight * 100f),
                     (OngekiSettings.LeverHeight - 0.05f) / 0.08f,
                     delegate { OngekiSettings.LeverHeight = Mathf.Clamp(OngekiSettings.LeverHeight - 0.01f, 0.05f, 0.13f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.LeverHeight = Mathf.Clamp(OngekiSettings.LeverHeight + 0.01f, 0.05f, 0.13f); OngekiSettings.SaveToDisk(false); }) + gap;
 
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("键缝双触发重叠区: {0:F1}%", OngekiSettings.KeyOverlapMargin * 100f),
+                    string.Format("键缝重叠: {0:F1}%", OngekiSettings.KeyOverlapMargin * 100f),
                     OngekiSettings.KeyOverlapMargin / 0.035f,
                     delegate { OngekiSettings.KeyOverlapMargin = Mathf.Clamp(OngekiSettings.KeyOverlapMargin - 0.003f, 0.0f, 0.035f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.KeyOverlapMargin = Mathf.Clamp(OngekiSettings.KeyOverlapMargin + 0.003f, 0.0f, 0.035f); OngekiSettings.SaveToDisk(false); }) + gap;
 
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("顶部挖孔/刘海避让: {0:F1}%", OngekiSettings.TopSafeMargin * 100f),
+                    string.Format("顶部避让: {0:F1}%", OngekiSettings.TopSafeMargin * 100f),
                     OngekiSettings.TopSafeMargin / 0.06f,
                     delegate { OngekiSettings.TopSafeMargin = Mathf.Clamp(OngekiSettings.TopSafeMargin - 0.005f, 0.0f, 0.06f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.TopSafeMargin = Mathf.Clamp(OngekiSettings.TopSafeMargin + 0.005f, 0.0f, 0.06f); OngekiSettings.SaveToDisk(false); });
@@ -3071,28 +3054,28 @@ namespace OngekiAndroidShim
                 // ---- TAB 3: AUDIO & SYSTEM ----
                 // Card 1: Audio & Sync
                 float a1H = cardPad * 2f + rowH * 0.95f + 4f * (rowH + gap);
-                DrawCardFrame(0, y, innerW, a1H, rowH, "音频混音与判定延迟", cMint);
+                DrawCardFrame(0, y, innerW, a1H, rowH, "音频与延迟", cMint);
                 float cy = y + cardPad + rowH * 0.95f;
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("主音量 (Master): {0:F0}%", OngekiSettings.MasterVolume * 100f),
+                    string.Format("主音量: {0:F0}%", OngekiSettings.MasterVolume * 100f),
                     OngekiSettings.MasterVolume,
                     delegate { OngekiSettings.MasterVolume = Mathf.Clamp01(OngekiSettings.MasterVolume - 0.1f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.MasterVolume = Mathf.Clamp01(OngekiSettings.MasterVolume + 0.1f); OngekiSettings.SaveToDisk(false); }) + gap;
 
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("乐曲音量 (BGM): {0:F0}%", OngekiSettings.BgmVolume * 100f),
+                    string.Format("乐曲音量: {0:F0}%", OngekiSettings.BgmVolume * 100f),
                     OngekiSettings.BgmVolume,
                     delegate { OngekiSettings.BgmVolume = Mathf.Clamp01(OngekiSettings.BgmVolume - 0.1f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.BgmVolume = Mathf.Clamp01(OngekiSettings.BgmVolume + 0.1f); OngekiSettings.SaveToDisk(false); }) + gap;
 
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("音效与语音 (SE/Voice): {0:F0}%", OngekiSettings.SfxVolume * 100f),
+                    string.Format("音效语音: {0:F0}%", OngekiSettings.SfxVolume * 100f),
                     OngekiSettings.SfxVolume,
                     delegate { OngekiSettings.SfxVolume = Mathf.Clamp01(OngekiSettings.SfxVolume - 0.1f); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.SfxVolume = Mathf.Clamp01(OngekiSettings.SfxVolume + 0.1f); OngekiSettings.SaveToDisk(false); }) + gap;
 
                 cy = DrawBarStepperRow(cardPad, cy, cardInnerW, rowH,
-                    string.Format("音频偏移 (慢减/快加): {0:+#;-#;0} ms", OngekiSettings.AudioOffsetMs),
+                    string.Format("音频偏移: {0:+#;-#;0} ms", OngekiSettings.AudioOffsetMs),
                     (OngekiSettings.AudioOffsetMs + 300f) / 600f,
                     delegate { OngekiSettings.AudioOffsetMs = Mathf.Clamp(OngekiSettings.AudioOffsetMs - 5, -300, 300); OngekiSettings.SaveToDisk(false); },
                     delegate { OngekiSettings.AudioOffsetMs = Mathf.Clamp(OngekiSettings.AudioOffsetMs + 5, -300, 300); OngekiSettings.SaveToDisk(false); });
@@ -3101,16 +3084,15 @@ namespace OngekiAndroidShim
                 // Card 2: Rendering & Performance Engine
                 float a2H = cardPad * 2f + rowH * 0.95f + rowH * 0.78f + 2f * rowH + 8f + gap
                     + rowH * 0.78f + rowH + gap + rowH + gap + rowH + gap;
-                DrawCardFrame(0, y, innerW, a2H, rowH, "3D 渲染与极速性能引擎", cCyan);
+                DrawCardFrame(0, y, innerW, a2H, rowH, "画面与性能", cCyan);
                 cy = y + cardPad + rowH * 0.95f;
 
                 GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.78f),
-                    string.Format("渲染分辨率 (当前: {0}x{1} / 原生: {2}x{3})",
-                        Screen.width, Screen.height, OngekiSettings.NativeScreenW, OngekiSettings.NativeScreenH),
+                    string.Format("分辨率 (当前 {0}x{1})", Screen.width, Screen.height),
                     subLabelStyle);
                 cy += rowH * 0.78f;
                 int[] resOpts = new int[] { 540, 720, 900, 1080, 1440, 0 };
-                string[] resLabels = new string[] { "540p 极速", "720p 流畅", "900p 均衡", "1080p 推荐", "1440p 高清", "设备原生" };
+                string[] resLabels = new string[] { "540p", "720p", "900p", "1080p", "1440p", "原生" };
                 float rw = cardInnerW / 3.0f;
                 for (int i = 0; i < 6; i++)
                 {
@@ -3125,14 +3107,14 @@ namespace OngekiAndroidShim
                         OngekiSettings.SaveToDisk(false);
                         int tw, th;
                         OngekiSettings.ComputeTargetResolution(resOpts[i], out tw, out th);
-                        ShowToast("已切换分辨率: " + resLabels[i] + " (" + tw + "x" + th + ")");
+                        ShowToast("分辨率: " + resLabels[i] + " (" + tw + "x" + th + ")");
                     }
                 }
                 cy += 2f * rowH + 8f + gap;
 
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.78f), "3D 画质与特效预设", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.78f), "画质预设", subLabelStyle);
                 cy += rowH * 0.78f;
-                string[] qLabels = new string[] { "极速性能", "流畅均衡 (推荐)", "高画质" };
+                string[] qLabels = new string[] { "性能", "均衡", "高画质" };
                 float qw3 = cardInnerW / 3.0f;
                 for (int qi = 0; qi < 3; qi++)
                 {
@@ -3141,23 +3123,23 @@ namespace OngekiAndroidShim
                     {
                         OngekiSettings.GraphicsQuality = qi;
                         OngekiSettings.SaveToDisk(false);
-                        ShowToast("已切换画质预设: " + qLabels[qi]);
+                        ShowToast("画质: " + qLabels[qi]);
                     }
                 }
                 cy += rowH + gap;
 
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "极速打歌模式 (隐藏3D背景 / 保留角色与轨道)",
-                    OngekiSettings.LiteBattleMode, OngekiSettings.LiteBattleMode ? "已开启" : "完整3D"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "极速打歌 (隐藏背景)",
+                    OngekiSettings.LiteBattleMode, OngekiSettings.LiteBattleMode ? "开启" : "关闭"))
                 {
                     OngekiSettings.LiteBattleMode = !OngekiSettings.LiteBattleMode;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast(OngekiSettings.LiteBattleMode ? "已开启极速打歌模式（保留角色/轨道/音符/HUD）" : "已恢复完整 3D 战斗背景");
+                    ShowToast(OngekiSettings.LiteBattleMode ? "已开启极速打歌" : "已恢复完整背景");
                 }
                 cy += rowH + gap;
 
                 GUI.Label(new Rect(cardPad, cy, cardInnerW * 0.34f, rowH), "帧率上限", labelStyle);
                 int[] fpsOpts = new int[] { 60, 90, 120, 0 };
-                string[] fpsLabels = new string[] { "60 推荐", "90", "120", "不限" };
+                string[] fpsLabels = new string[] { "60", "90", "120", "不限" };
                 float fw = (cardInnerW * 0.65f) / 4.0f;
                 for (int i = 0; i < 4; i++)
                 {
@@ -3171,11 +3153,11 @@ namespace OngekiAndroidShim
                 y += a2H + gap;
 
                 // Card 3: Arcade System & Diagnostics
-                float a3H = cardPad * 2f + rowH * 0.95f + rowH + rowH * 1.4f + gap;
-                DrawCardFrame(0, y, innerW, a3H, rowH, "街机维护与诊断", cGold);
+                float a3H = cardPad * 2f + rowH * 0.95f + rowH + rowH * 0.85f + gap;
+                DrawCardFrame(0, y, innerW, a3H, rowH, "维护与日志", cGold);
                 cy = y + cardPad + rowH * 0.95f;
                 float qw = cardInnerW / 3.0f;
-                if (GUI.Button(new Rect(cardPad, cy, qw - 8f, rowH), "进入 TEST 菜单", bStyle))
+                if (GUI.Button(new Rect(cardPad, cy, qw - 8f, rowH), "TEST 菜单", bStyle))
                 {
                     PulseButton(ID_TEST, 0.15f);
                     _showSettings = false;
@@ -3185,15 +3167,15 @@ namespace OngekiAndroidShim
                     PulseButton(ID_SERVICE, 0.15f);
                     _showSettings = false;
                 }
-                if (GUI.Button(new Rect(cardPad + qw * 2, cy, qw - 4f, rowH), _showDebugLog ? "隐藏调试日志" : "显示调试日志",
+                if (GUI.Button(new Rect(cardPad + qw * 2, cy, qw - 4f, rowH), _showDebugLog ? "隐藏日志" : "调试日志",
                     _showDebugLog ? _cachedActiveTabStyle : bStyle))
                 {
                     _showDebugLog = !_showDebugLog;
                     _showSettings = false;
                 }
-                cy += rowH + gap * 0.8f;
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 1.35f),
-                    "配置文件: " + OngekiSettings.SettingsPath + "\n音频采样率: " + AudioSettings.outputSampleRate + " Hz",
+                cy += rowH + gap * 0.6f;
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.85f),
+                    "配置: " + OngekiSettings.SettingsPath + "  ·  " + AudioSettings.outputSampleRate + " Hz",
                     subLabelStyle);
             }
             else if (_settingsTab == 4)
@@ -3205,7 +3187,7 @@ namespace OngekiAndroidShim
                     _optionSummaryCache = OngekiSettings.ScanOptionSummary(out pc, out mc);
                 }
 
-                if (GUI.Button(new Rect(0, y, innerW, rowH * 1.15f), "打开安卓资源导入向导 (.zip / .obb / 曲包)", _cachedCloseBtnStyle))
+                if (GUI.Button(new Rect(0, y, innerW, rowH * 1.15f), "打开资源导入向导", _cachedCloseBtnStyle))
                 {
                     OpenAndroidSetupWizard();
                 }
@@ -3213,89 +3195,88 @@ namespace OngekiAndroidShim
 
                 // Card 1: Option Expansion Packs
                 float oCardH = cardPad * 2f + rowH * 0.95f + rowH * 1.15f + rowH + rowH * 0.72f + rowH + rowH + rowH + gap * 4.2f;
-                DrawCardFrame(0, y, innerW, oCardH, rowH, "Option 扩展曲包管理 (A001~A900 / 自制谱)", cCyan);
+                DrawCardFrame(0, y, innerW, oCardH, rowH, "Option 扩展曲包", cCyan);
                 float cy = y + cardPad + rowH * 0.95f;
                 GUI.Box(new Rect(cardPad, cy, cardInnerW, rowH * 1.15f), GUIContent.none, _cachedStatusBadgeStyle);
                 GUI.Label(new Rect(cardPad + 14f, cy, cardInnerW - 28f, rowH * 1.15f), _optionSummaryCache, labelStyle);
                 cy += rowH * 1.15f + gap;
 
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "启用 Option 扩展曲包加载",
-                    OngekiSettings.OptionEnabled, OngekiSettings.OptionEnabled ? "加载全部" : "仅基础A000"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "启用 Option 曲包",
+                    OngekiSettings.OptionEnabled, OngekiSettings.OptionEnabled ? "开启" : "关闭"))
                 {
                     OngekiSettings.OptionEnabled = !OngekiSettings.OptionEnabled;
                     OngekiSettings.SaveToDisk(false);
                     int pc, mc;
                     _optionSummaryCache = OngekiSettings.ScanOptionSummary(out pc, out mc);
-                    ShowToast("已保存 Option 开关，重启游戏后生效");
+                    ShowToast("已保存，重启后生效");
                 }
                 cy += rowH + gap;
 
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "Option 曲包目录路径 (留空默认 " + PathRedirect.RootPath + "/option)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "Option 目录 (留空默认)", subLabelStyle);
                 cy += rowH * 0.72f;
                 OngekiSettings.OptionDirPath = GUI.TextField(new Rect(cardPad, cy, cardInnerW, rowH), OngekiSettings.OptionDirPath ?? "", fieldStyle);
                 cy += rowH + gap * 0.75f;
 
                 float halfW = (cardInnerW - 12f) * 0.5f;
-                if (GUI.Button(new Rect(cardPad, cy, halfW, rowH), "立即扫描 Option 目录", _cachedActionCyanStyle))
+                if (GUI.Button(new Rect(cardPad, cy, halfW, rowH), "重新扫描", _cachedActionCyanStyle))
                 {
                     OngekiSettings.SaveToDisk(false);
                     int pc, mc;
                     _optionSummaryCache = OngekiSettings.ScanOptionSummary(out pc, out mc);
                     ShowToast(_optionSummaryCache);
                 }
-                if (GUI.Button(new Rect(cardPad + halfW + 12f, cy, halfW, rowH), "恢复默认 Option 路径", bStyle))
+                if (GUI.Button(new Rect(cardPad + halfW + 12f, cy, halfW, rowH), "恢复默认", bStyle))
                 {
                     OngekiSettings.OptionDirPath = "";
                     OngekiSettings.SaveToDisk(false);
                     int pc, mc;
                     _optionSummaryCache = OngekiSettings.ScanOptionSummary(out pc, out mc);
-                    ShowToast("已恢复默认路径: " + OngekiSettings.GetEffectiveOptionDir());
+                    ShowToast("已恢复默认路径");
                 }
                 cy += rowH + gap;
 
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "新增自制谱/曲包时跳过缓存 (强制重扫)",
-                    OngekiSettings.BypassDataCache, OngekiSettings.BypassDataCache ? "直读磁盘" : "极速缓存"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "跳过缓存强制重扫",
+                    OngekiSettings.BypassDataCache, OngekiSettings.BypassDataCache ? "开启" : "关闭"))
                 {
                     OngekiSettings.BypassDataCache = !OngekiSettings.BypassDataCache;
                     OngekiSettings.SaveToDisk(false);
-                    ShowToast("已切换缓存模式，重启游戏后生效");
+                    ShowToast("已保存，重启后生效");
                 }
                 y += oCardH + gap;
 
                 // Card 2: Mod Loader
-                float modListH = (ModLoader.Entries.Count == 0) ? (rowH * 1.9f) : (ModLoader.Entries.Count * (rowH + gap * 0.6f));
+                float modListH = (ModLoader.Entries.Count == 0) ? (rowH * 1.05f) : (ModLoader.Entries.Count * (rowH + gap * 0.6f));
                 float mCardH = cardPad * 2f + rowH * 0.95f + rowH * 1.15f + rowH + rowH * 0.72f + rowH + rowH + modListH + gap * 3.8f;
-                DrawCardFrame(0, y, innerW, mCardH, rowH, "Mod 加载器 (DLL 插件 / 资源替换 / 自制曲包)", cMint);
+                DrawCardFrame(0, y, innerW, mCardH, rowH, "Mod 加载器", cMint);
                 cy = y + cardPad + rowH * 0.95f;
                 GUI.Box(new Rect(cardPad, cy, cardInnerW, rowH * 1.15f), GUIContent.none, _cachedStatusBadgeStyle);
                 GUI.Label(new Rect(cardPad + 14f, cy, cardInnerW - 28f, rowH * 1.15f),
-                    string.Format("Mod 目录: {0} | 已启用 {1} / 共 {2} 个",
-                        OngekiSettings.GetEffectiveModsDir(), ModLoader.EnabledCount, ModLoader.Entries.Count),
+                    string.Format("已启用 {0} / 共 {1} 个", ModLoader.EnabledCount, ModLoader.Entries.Count),
                     labelStyle);
                 cy += rowH * 1.15f + gap;
 
-                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "启用 Mod 加载器",
-                    OngekiSettings.ModsEnabled, OngekiSettings.ModsEnabled ? "ON" : "OFF"))
+                if (DrawToggleRow(cardPad, cy, cardInnerW, rowH, "启用 Mod",
+                    OngekiSettings.ModsEnabled, OngekiSettings.ModsEnabled ? "开启" : "关闭"))
                 {
                     OngekiSettings.ModsEnabled = !OngekiSettings.ModsEnabled;
                     OngekiSettings.SaveToDisk(false);
                     ModLoader.ScanMods(false);
-                    ShowToast("已保存 Mod 开关，重启游戏后完全生效");
+                    ShowToast("已保存，重启后生效");
                 }
                 cy += rowH + gap;
 
-                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "Mod 目录路径 (留空默认 " + PathRedirect.RootPath + "/mods)", subLabelStyle);
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.72f), "Mod 目录 (留空默认)", subLabelStyle);
                 cy += rowH * 0.72f;
                 OngekiSettings.ModsDirPath = GUI.TextField(new Rect(cardPad, cy, cardInnerW, rowH), OngekiSettings.ModsDirPath ?? "", fieldStyle);
                 cy += rowH + gap * 0.75f;
 
-                if (GUI.Button(new Rect(cardPad, cy, halfW, rowH), "扫描并刷新 Mod 列表", _cachedActionMintStyle))
+                if (GUI.Button(new Rect(cardPad, cy, halfW, rowH), "刷新列表", _cachedActionMintStyle))
                 {
                     OngekiSettings.SaveToDisk(false);
                     ModLoader.ScanMods(false);
-                    ShowToast(string.Format("扫描完成: 发现 {0} 个 Mod (启用 {1} 个)", ModLoader.Entries.Count, ModLoader.EnabledCount));
+                    ShowToast(string.Format("发现 {0} 个 Mod", ModLoader.Entries.Count));
                 }
-                if (GUI.Button(new Rect(cardPad + halfW + 12f, cy, halfW, rowH), "创建标准 Mod 示例目录", bStyle))
+                if (GUI.Button(new Rect(cardPad + halfW + 12f, cy, halfW, rowH), "创建示例目录", bStyle))
                 {
                     string res = ModLoader.CreateExampleLayout();
                     ModLoader.ScanMods(false);
@@ -3305,9 +3286,8 @@ namespace OngekiAndroidShim
 
                 if (ModLoader.Entries.Count == 0)
                 {
-                    GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 1.8f),
-                        "暂未检测到 Mod。将 .dll 插件、或含 assets/ audio/ option/ 的 Mod 文件夹放入\n" +
-                        OngekiSettings.GetEffectiveModsDir() + " 即可自动加载（修改后重启游戏生效）。",
+                    GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 1.0f),
+                        "暂无 Mod，放入 " + OngekiSettings.GetEffectiveModsDir() + " 后重启生效。",
                         subLabelStyle);
                 }
                 else
@@ -3327,6 +3307,71 @@ namespace OngekiAndroidShim
                         cy += rowH + gap * 0.6f;
                     }
                 }
+            }
+            else if (_settingsTab == 5)
+            {
+                // ---- TAB 5: ABOUT / DISCLAIMER / OPEN-SOURCE CREDITS ----
+                // Card 1: App & Links
+                float ab1H = cardPad * 2f + rowH * 0.95f + rowH * 1.05f + 2f * rowH + gap * 2.2f;
+                DrawCardFrame(0, y, innerW, ab1H, rowH, "关于 AkariDX", cCyan);
+                float cy = y + cardPad + rowH * 0.95f;
+                GUI.Box(new Rect(cardPad, cy, cardInnerW, rowH * 1.05f), GUIContent.none, _cachedStatusBadgeStyle);
+                GUI.Label(new Rect(cardPad + 14f, cy, cardInnerW - 28f, rowH * 1.05f),
+                    "AkariDX · Android Ver.1.50 · 作者 @Roxycrhhh", labelStyle);
+                cy += rowH * 1.05f + gap * 0.8f;
+
+                if (GUI.Button(new Rect(cardPad, cy, cardInnerW, rowH), "B站主页 · @Roxycrhhh (675277794) ›", _cachedCloseBtnStyle))
+                {
+                    Application.OpenURL("https://space.bilibili.com/675277794");
+                    ShowToast("正在打开 B站主页...");
+                }
+                cy += rowH + gap * 0.7f;
+
+                if (GUI.Button(new Rect(cardPad, cy, cardInnerW, rowH), "GitHub 开源仓库 · github.com/crhhhhhh/AkariDX ›", _cachedActionCyanStyle))
+                {
+                    Application.OpenURL("https://github.com/crhhhhhh/AkariDX");
+                    ShowToast("正在打开 GitHub 仓库...");
+                }
+                y += ab1H + gap;
+
+                // Card 2: Disclaimer
+                string disclaimerText =
+                    "本软件为开源移植兼容层工具，仅供技术学习与交流。\n" +
+                    "本软件不提供任何游戏本体、曲库、谱面或官方素材，请使用合法获取的自备 PC 端资源。\n" +
+                    "严禁将本软件及衍生构建用于任何商业或盈利用途。";
+                float discTextH = Mathf.Max(rowH * 2.2f, subLabelStyle.CalcHeight(new GUIContent(disclaimerText), cardInnerW) + 12f);
+                float ab2H = cardPad * 2f + rowH * 0.95f + discTextH + 6f;
+                DrawCardFrame(0, y, innerW, ab2H, rowH, "免责声明", cGold);
+                cy = y + cardPad + rowH * 0.95f;
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, discTextH), disclaimerText, subLabelStyle);
+                y += ab2H + gap;
+
+                // Card 3: Open-Source Acknowledgements
+                string[,] ossItems = new string[,] {
+                    { "VGAudio (MIT)", "HCA / ADX 纯 C# 音频解码参考" },
+                    { "Mono.Cecil (MIT)", "IL 字节码注入与程序集补丁" },
+                    { "UnityPy (MIT)", "Unity 资产与着色器离线转换" },
+                    { "MonoMod (MIT)", "兼容补丁与 Mod 运行时支持" },
+                    { "LZ4 (BSD)", "资产包压缩与解压" },
+                    { "ZXing.Net (Apache-2.0)", "刷卡二维码生成支持" }
+                };
+                int ossCount = ossItems.GetLength(0);
+                float ossRowH = rowH * 0.92f;
+                float ab3H = cardPad * 2f + rowH * 0.95f + ossCount * (ossRowH + 4f) + rowH * 0.9f + gap * 0.8f;
+                DrawCardFrame(0, y, innerW, ab3H, rowH, "开源致谢", cMint);
+                cy = y + cardPad + rowH * 0.95f;
+                for (int oi = 0; oi < ossCount; oi++)
+                {
+                    if ((oi & 1) == 0)
+                        DrawSolidRect(new Rect(cardPad - 4f, cy - 2f, cardInnerW + 8f, ossRowH + 2f), new Color(1f, 1f, 1f, 0.03f));
+                    GUI.Label(new Rect(cardPad, cy, cardInnerW * 0.42f, ossRowH), ossItems[oi, 0], labelStyle);
+                    GUI.Label(new Rect(cardPad + cardInnerW * 0.43f, cy, cardInnerW * 0.57f, ossRowH), ossItems[oi, 1], subLabelStyle);
+                    cy += ossRowH + 4f;
+                }
+                cy += gap * 0.4f;
+                GUI.Label(new Rect(cardPad, cy, cardInnerW, rowH * 0.85f),
+                    "感谢以上所有开源项目与社区贡献者。", subLabelStyle);
+                y += ab3H + gap;
             }
 
             GUI.EndScrollView();
