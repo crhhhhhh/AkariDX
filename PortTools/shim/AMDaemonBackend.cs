@@ -89,11 +89,15 @@ namespace OngekiAndroidShim
         private static bool _aimeHasResult = false;
         private static float _aimeScanStartTime = 0f;
         private static bool _nfcOverrodeAccessCode = false;
+        private static volatile bool _aimeResolveInFlight = false;
+        private static float _virtualTapQueuedUntil = 0f;
         private static readonly object _nfcPendingLock = new object();
         private static bool _nfcPendingReady = false;
         private static string _nfcPendingCode = null;
         private static uint _nfcPendingAimeId = 0u;
         private static bool _nfcPendingHasAimeId = false;
+        private static bool _nfcPendingIsVirtual = false;
+        private static long _nfcPendingTimestampTicks = 0L;
 
         public static bool IsAimeScanning
         {
@@ -141,6 +145,12 @@ namespace OngekiAndroidShim
 
         private static void DoAllnetPowerOn()
         {
+            if (string.IsNullOrEmpty(_allnetHost) || _allnetHost.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                AllnetAuthOk = false;
+                NetworkStatusText = "离线/访客模式 (未配置联机服务器)";
+                return;
+            }
             try
             {
                 // Extract 11-char keychip serial without hyphen (e.g. A63E-01A99999999 -> A63E01A9999)
@@ -160,8 +170,8 @@ namespace OngekiAndroidShim
                 req.KeepAlive = false;
                 req.UserAgent = "ALL.Net";
                 req.Headers["Pragma"] = "DFI";
-                req.Timeout = 2500;
-                req.ReadWriteTimeout = 2500;
+                req.Timeout = 5000;
+                req.ReadWriteTimeout = 5000;
                 req.ContentLength = body.Length;
                 using (Stream rs = req.GetRequestStream()) rs.Write(body, 0, body.Length);
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
@@ -182,6 +192,7 @@ namespace OngekiAndroidShim
                     if (decText.Contains("stat=1"))
                     {
                         AllnetAuthOk = true;
+                        NativeShims.ClearOfflineCooldown();
                         string[] parts = decText.Split('&');
                         for (int i = 0; i < parts.Length; i++)
                         {
@@ -253,7 +264,8 @@ namespace OngekiAndroidShim
 
         private static byte[] SendAimeDbPacket(byte[] pkt, int minRespBytes)
         {
-            if (OngekiSettings.ForceOffline || string.IsNullOrEmpty(_aimedbHost)) return null;
+            if (OngekiSettings.ForceOffline || string.IsNullOrEmpty(_aimedbHost) ||
+                _aimedbHost.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return null;
             try
             {
                 byte[] key = Encoding.ASCII.GetBytes("Copyright(C)SEGA");
@@ -265,13 +277,18 @@ namespace OngekiAndroidShim
                     using (ICryptoTransform t = aes.CreateEncryptor()) enc = t.TransformFinalBlock(pkt, 0, pkt.Length);
                 }
 
+                int timeoutMs = AllnetAuthOk ? 5000 : 2500;
                 using (TcpClient tcp = new TcpClient())
                 {
                     IAsyncResult ar = tcp.BeginConnect(_aimedbHost, 22345, null, null);
-                    if (!ar.AsyncWaitHandle.WaitOne(2500)) return null;
+                    if (!ar.AsyncWaitHandle.WaitOne(timeoutMs))
+                    {
+                        try { tcp.Close(); } catch { }
+                        return null;
+                    }
                     tcp.EndConnect(ar);
-                    tcp.ReceiveTimeout = 2500;
-                    tcp.SendTimeout = 2500;
+                    tcp.ReceiveTimeout = timeoutMs;
+                    tcp.SendTimeout = timeoutMs;
                     NetworkStream ns = tcp.GetStream();
                     ns.Write(enc, 0, enc.Length);
                     byte[] respEnc = new byte[320];
@@ -315,10 +332,20 @@ namespace OngekiAndroidShim
             return pkt;
         }
 
+        private static uint ComputeFallbackAimeId(string code20)
+        {
+            if (string.IsNullOrEmpty(code20)) return 1000001u;
+            uint h = 2166136261u;
+            for (int ci = 0; ci < code20.Length; ci++)
+                h = (h ^ (uint)code20[ci]) * 16777619u;
+            return 1000000u + (h % 8999999u);
+        }
+
         private static bool LookupAimeIdByAccessCode(string accessCode20, out uint outAimeId)
         {
             outAimeId = 0u;
-            if (OngekiSettings.ForceOffline || string.IsNullOrEmpty(_aimedbHost)) return false;
+            if (OngekiSettings.ForceOffline || string.IsNullOrEmpty(_aimedbHost) ||
+                _aimedbHost.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return false;
             byte[] pkt = BuildAimeDbHeader(0x000F, 48); // lookup2
             byte[] bcd = new byte[10];
             AccessCode_make(accessCode20, "", bcd, 10);
@@ -334,6 +361,24 @@ namespace OngekiAndroidShim
                 {
                     outAimeId = uid;
                     return true;
+                }
+                // Card not yet registered on server -> auto-register via AimeDB register (0x0005)
+                if (status == 1 && (uid == 0u || uid == 0xFFFFFFFFu))
+                {
+                    byte[] regPkt = BuildAimeDbHeader(0x0005, 48);
+                    Array.Copy(bcd, 0, regPkt, 0x20, 10);
+                    byte[] regResp = SendAimeDbPacket(regPkt, 36);
+                    if (regResp != null && regResp.Length >= 36)
+                    {
+                        ushort rStatus = (ushort)(regResp[8] | (regResp[9] << 8));
+                        uint rUid = (uint)(regResp[0x20] | (regResp[0x21] << 8) | (regResp[0x22] << 16) | (regResp[0x23] << 24));
+                        Debug.Log("[OngekiDX] AimeDB register (" + _aimedbHost + "): status=" + rStatus + " aimeId=" + rUid);
+                        if (rStatus == 1 && rUid != 0u && rUid != 0xFFFFFFFFu)
+                        {
+                            outAimeId = rUid;
+                            return true;
+                        }
+                    }
                 }
             }
             return false;
@@ -420,6 +465,8 @@ namespace OngekiAndroidShim
 
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
+                if (!OngekiSettings.ForceOffline && !AllnetAuthOk)
+                    DoAllnetPowerOn();
                 uint resolvedId = preResolvedAimeId;
                 bool resolvedOk = hasPreResolvedAimeId && resolvedId != 0u && resolvedId != 0xFFFFFFFFu;
                 if (!resolvedOk)
@@ -436,6 +483,8 @@ namespace OngekiAndroidShim
                     _nfcPendingCode = normalized;
                     _nfcPendingAimeId = resolvedId;
                     _nfcPendingHasAimeId = resolvedOk;
+                    _nfcPendingIsVirtual = false;
+                    _nfcPendingTimestampTicks = DateTime.UtcNow.Ticks;
                     _nfcPendingReady = true;
                 }
             });
@@ -444,11 +493,11 @@ namespace OngekiAndroidShim
         private static void ResolveAimeIdFromServer()
         {
             if (_aimeIdResolved) return;
-            _aimeIdResolved = true;
             uint uid;
             if (LookupAimeIdByAccessCode(_aimeAccessCode, out uid))
             {
                 _aimeId = uid;
+                _aimeIdResolved = true;
             }
         }
 
@@ -476,6 +525,7 @@ namespace OngekiAndroidShim
         public static void ReloadNetworkAndReconnect()
         {
             SyncFromSettings();
+            NativeShims.ClearOfflineCooldown();
             if (OngekiSettings.ForceOffline)
             {
                 AllnetAuthOk = false;
@@ -556,61 +606,100 @@ namespace OngekiAndroidShim
             EnsureConfig();
             OngekiTouchUI.PollInputFrame();
 
-            // Process physical NFC card result (resolved off-thread for 0ms hitch)
-            bool hasNfc = false;
-            string nfcCode = null;
-            uint nfcId = 0u;
-            bool nfcHasId = false;
+            // Process physical NFC or async virtual Aime card result (with 3s grace window if scan started slightly later)
+            bool hasPending = false;
+            string pCode = null;
+            uint pId = 0u;
+            bool pHasId = false;
+            bool pIsVirtual = false;
             lock (_nfcPendingLock)
             {
                 if (_nfcPendingReady)
                 {
-                    hasNfc = true;
-                    nfcCode = _nfcPendingCode;
-                    nfcId = _nfcPendingAimeId;
-                    nfcHasId = _nfcPendingHasAimeId;
-                    _nfcPendingReady = false;
-                    _nfcPendingCode = null;
+                    if (_aimeBusy)
+                    {
+                        hasPending = true;
+                        pCode = _nfcPendingCode;
+                        pId = _nfcPendingAimeId;
+                        pHasId = _nfcPendingHasAimeId;
+                        pIsVirtual = _nfcPendingIsVirtual;
+                        _nfcPendingReady = false;
+                        _nfcPendingCode = null;
+                    }
+                    else if ((DateTime.UtcNow.Ticks - _nfcPendingTimestampTicks) > TimeSpan.TicksPerSecond * 3L)
+                    {
+                        _nfcPendingReady = false;
+                        _nfcPendingCode = null;
+                    }
                 }
             }
-            if (hasNfc && _aimeBusy && !string.IsNullOrEmpty(nfcCode))
+            if (hasPending && _aimeBusy && !string.IsNullOrEmpty(pCode))
             {
-                _aimeAccessCode = nfcCode;
-                _nfcOverrodeAccessCode = true;
-                if (nfcHasId)
+                _aimeAccessCode = pCode;
+                _nfcOverrodeAccessCode = !pIsVirtual;
+                if (pHasId)
                 {
-                    _aimeId = nfcId;
+                    _aimeId = pId;
                     _aimeIdResolved = true;
                 }
                 else
                 {
-                    // Offline deterministic non-zero AimeId derived from accessCode so offline guest/card flow works cleanly
-                    uint h = 2166136261u;
-                    for (int ci = 0; ci < nfcCode.Length; ci++)
-                        h = (h ^ (uint)nfcCode[ci]) * 16777619u;
-                    _aimeId = 1000000u + (h % 8999999u);
-                    _aimeIdResolved = true;
+                    _aimeId = ComputeFallbackAimeId(pCode);
+                    _aimeIdResolved = OngekiSettings.ForceOffline;
                 }
+                _aimeResolveInFlight = false;
                 _aimeBusy = false;
                 _aimeHasResult = true;
-                Debug.Log("[OngekiDX] Physical NFC Aime card presented! aimeId=" + _aimeId);
+                Debug.Log("[OngekiDX] " + (pIsVirtual ? "Virtual" : "Physical NFC") + " Aime card presented! aimeId=" + _aimeId);
             }
 
-            // Process virtual Aime tap
+            // Process virtual Aime tap asynchronously (never blocks Unity main thread; 3s grace if tapped slightly early)
             if (OngekiTouchUI.AimeTapRequested)
             {
                 OngekiTouchUI.AimeTapRequested = false;
-                if (_aimeBusy)
+                _virtualTapQueuedUntil = Time.realtimeSinceStartup + 3.0f;
+            }
+            if (_aimeBusy && !_aimeResolveInFlight && _virtualTapQueuedUntil > Time.realtimeSinceStartup)
+            {
+                _virtualTapQueuedUntil = 0f;
+                if (_nfcOverrodeAccessCode)
                 {
-                    if (_nfcOverrodeAccessCode)
-                    {
-                        _nfcOverrodeAccessCode = false;
-                        SyncFromSettings();
-                    }
-                    ResolveAimeIdFromServer();
+                    _nfcOverrodeAccessCode = false;
+                    SyncFromSettings();
+                }
+                if (OngekiSettings.ForceOffline || (_aimeIdResolved && AllnetAuthOk))
+                {
+                    if (!_aimeIdResolved) _aimeId = ComputeFallbackAimeId(_aimeAccessCode);
                     _aimeBusy = false;
                     _aimeHasResult = true;
-                    Debug.Log("[OngekiDX] Virtual Aime card presented! accessCode=" + _aimeAccessCode + " aimeId=" + _aimeId);
+                    Debug.Log("[OngekiDX] Virtual Aime card presented (fast-path)! aimeId=" + _aimeId);
+                }
+                else
+                {
+                    _aimeResolveInFlight = true;
+                    string targetCode = _aimeAccessCode;
+                    System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            if (!AllnetAuthOk) DoAllnetPowerOn();
+                            uint uid = 0u;
+                            bool ok = LookupAimeIdByAccessCode(targetCode, out uid);
+                            lock (_nfcPendingLock)
+                            {
+                                _nfcPendingCode = targetCode;
+                                _nfcPendingAimeId = ok ? uid : ComputeFallbackAimeId(targetCode);
+                                _nfcPendingHasAimeId = ok;
+                                _nfcPendingIsVirtual = true;
+                                _nfcPendingTimestampTicks = DateTime.UtcNow.Ticks;
+                                _nfcPendingReady = true;
+                            }
+                        }
+                        finally
+                        {
+                            _aimeResolveInFlight = false;
+                        }
+                    });
                 }
             }
             // Auto-complete scan if user tapped just before busy
@@ -1016,10 +1105,11 @@ namespace OngekiAndroidShim
             _aimeBusy = true;
             _aimeCmd = cmd;
             _aimeHasResult = false;
+            _aimeResolveInFlight = false;
             _aimeScanStartTime = Time.realtimeSinceStartup;
             return true;
         }
-        public static bool AimeUnit_cancel(IntPtr unit) { _aimeBusy = false; _aimeHasResult = false; return true; }
+        public static bool AimeUnit_cancel(IntPtr unit) { _aimeBusy = false; _aimeHasResult = false; _aimeResolveInFlight = false; return true; }
         public static bool AimeUnit_isBusy(IntPtr unit) { return _aimeBusy; }
         public static AimeCommand AimeUnit_getBusyCommand(IntPtr unit) { return _aimeCmd; }
         public static bool AimeUnit_hasResult(IntPtr unit) { return _aimeHasResult; }

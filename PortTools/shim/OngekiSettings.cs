@@ -71,6 +71,7 @@ namespace OngekiAndroidShim
         public static bool ModsEnabled = true;
         public static string ModsDirPath = ""; // Empty = default <RootPath>/mods
         public static string DisabledMods = ""; // Pipe-separated disabled mod IDs
+        public static bool BetaNoticeDismissed = false;
         private static int _nativeScreenW = 0;
         private static int _nativeScreenH = 0;
 
@@ -254,6 +255,7 @@ namespace OngekiAndroidShim
                     else if (k == "ModsEnabled") ModsEnabled = ParseBool(v, ModsEnabled);
                     else if (k == "ModsDirPath") ModsDirPath = v;
                     else if (k == "DisabledMods") DisabledMods = v;
+                    else if (k == "BetaNoticeDismissed") BetaNoticeDismissed = ParseBool(v, BetaNoticeDismissed);
                     else if (k == "KeyLeftWall") KeyLeftWall = ParseKey(v, KeyLeftWall);
                     else if (k == "KeyLeft1") KeyLeft1 = ParseKey(v, KeyLeft1);
                     else if (k == "KeyLeft2") KeyLeft2 = ParseKey(v, KeyLeft2);
@@ -592,6 +594,94 @@ namespace OngekiAndroidShim
             }
         }
 
+        private static float _autoCutoutTopFrac = -1f;
+        private static int _autoCutoutScreenW = 0;
+        private static int _autoCutoutScreenH = 0;
+
+        /// <summary>
+        /// Reads the Android top DisplayCutout safe inset (punch-hole / notch) as a fraction of screen height,
+        /// scale-independent even when render resolution is scaled below native display resolution.
+        /// Returns 0 on tablets/devices without a top cutout.
+        /// </summary>
+        public static float GetAutoTopCutoutFraction()
+        {
+            int sw = Screen.width, sh = Screen.height;
+            if (sw <= 0 || sh <= 0) return 0f;
+            if (_autoCutoutTopFrac >= 0f && _autoCutoutScreenW == sw && _autoCutoutScreenH == sh)
+                return _autoCutoutTopFrac;
+            _autoCutoutScreenW = sw;
+            _autoCutoutScreenH = sh;
+            float frac = 0f;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (AndroidJavaObject win = act != null ? act.Call<AndroidJavaObject>("getWindow") : null)
+                using (AndroidJavaObject decor = win != null ? win.Call<AndroidJavaObject>("getDecorView") : null)
+                {
+                    if (decor != null)
+                    {
+                        int decorH = decor.Call<int>("getHeight");
+                        if (decorH <= 0) decorH = sh;
+                        using (AndroidJavaObject insets = decor.Call<AndroidJavaObject>("getRootWindowInsets"))
+                        {
+                            if (insets != null)
+                            {
+                                using (AndroidJavaObject cutout = insets.Call<AndroidJavaObject>("getDisplayCutout"))
+                                {
+                                    if (cutout != null)
+                                    {
+                                        int topPx = cutout.Call<int>("getSafeInsetTop");
+                                        if (topPx > 0 && decorH > 0)
+                                            frac = Mathf.Clamp((float)topPx / (float)decorH, 0f, 0.08f);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+#endif
+            // Safe fallback for tall punch-hole portrait phones if WindowInsets isn't attached yet on frame 0
+            if (frac <= 0f && sh > sw && ((float)sw / (float)sh) < 0.50f)
+                frac = 0.034f;
+            _autoCutoutTopFrac = frac;
+            return frac;
+        }
+
+        /// <summary>
+        /// Computes the normalized Unity Camera viewport rect (y=0 at bottom, y=1 at top):
+        /// - Landscape (w > h): centered 9:16 pillarbox so wide tablets never stretch horizontally.
+        /// - Tall Portrait phones (e.g. 20:9, 19.5:9): 9:16 viewport shifted upward right below the punch-hole &amp; top HUD bar,
+        ///   giving extra room at the bottom for virtual touch keys &amp; lever without cropping or stretching!
+        /// </summary>
+        public static Rect GetGameViewportRect()
+        {
+            if (Screen.width <= 0 || Screen.height <= 0)
+                return new Rect(0f, 0f, 1f, 1f);
+            float screenAspect = (float)Screen.width / (float)Screen.height;
+            float gameAspect = 9.0f / 16.0f;
+            if (Screen.width > Screen.height)
+            {
+                float vpW = Mathf.Clamp(gameAspect / screenAspect, 0.15f, 1.0f);
+                float vpX = (1.0f - vpW) * 0.5f;
+                return new Rect(vpX, 0f, vpW, 1.0f);
+            }
+            if (screenAspect < gameAspect - 0.01f)
+            {
+                float vpH = Mathf.Clamp(screenAspect / gameAspect, 0.50f, 1.0f);
+                float slack = 1.0f - vpH;
+                // Automatically clear punch-hole/notch + slim top HUD bar (~3.4%), putting all remaining slack at bottom for keys
+                float autoCutout = GetAutoTopCutoutFraction();
+                float topMargin = Mathf.Clamp(autoCutout + TopSafeMargin + 0.034f, 0.0f, slack);
+                float vpY = Mathf.Clamp(1.0f - topMargin - vpH, 0.0f, slack);
+                return new Rect(0f, vpY, 1.0f, vpH);
+            }
+            return new Rect(0f, 0f, 1f, 1f);
+        }
+
         public static void ApplyCameraOptimization()
         {
             ApplyCameraOptimization(true);
@@ -624,17 +714,7 @@ namespace OngekiAndroidShim
                     }
                 }
 
-                // Compute centered 9:16 viewport rect for landscape screens (w > h) so game never stretches horizontally!
-                bool isLand = Screen.width > Screen.height;
-                Rect targetGameRect = new Rect(0f, 0f, 1f, 1f);
-                if (isLand && Screen.height > 0)
-                {
-                    float screenAspect = (float)Screen.width / (float)Screen.height;
-                    float gameAspect = 9.0f / 16.0f;
-                    float vpW = Mathf.Clamp(gameAspect / screenAspect, 0.15f, 1.0f);
-                    float vpX = (1.0f - vpW) * 0.5f;
-                    targetGameRect = new Rect(vpX, 0f, vpW, 1.0f);
-                }
+                Rect targetGameRect = GetGameViewportRect();
 
                 Camera[] cams = UnityEngine.Object.FindObjectsOfType<Camera>();
                 if (cams != null)
@@ -858,6 +938,7 @@ namespace OngekiAndroidShim
                 sb.AppendLine("ModsEnabled=" + (ModsEnabled ? "1" : "0"));
                 sb.AppendLine("ModsDirPath=" + (ModsDirPath ?? ""));
                 sb.AppendLine("DisabledMods=" + (DisabledMods ?? ""));
+                sb.AppendLine("BetaNoticeDismissed=" + (BetaNoticeDismissed ? "1" : "0"));
                 sb.AppendLine();
                 sb.AppendLine("[Keyboard]");
                 sb.AppendLine("KeyLeftWall=" + KeyLeftWall);

@@ -56,6 +56,8 @@ namespace OngekiAndroidShim
 
         private bool _showTopMenu = false;
         private bool _showSettings = false;
+        private bool _showBetaNotice = false;
+        private bool _betaDontShowAgain = false;
         private int _settingsTab = 0; // 0=Network/Aime, 1=Keyboard, 2=Touch, 3=Audio/System
         private Vector2 _settingsScroll = Vector2.zero;
         private int _scrollFingerId = -1;
@@ -334,6 +336,7 @@ namespace OngekiAndroidShim
             // Skip IMGUI EventType.Layout pass on every frame (cuts OnGUI CPU cost in half!)
             useGUILayout = false;
             OngekiSettings.EnsureLoaded();
+            _showBetaNotice = !OngekiSettings.BetaNoticeDismissed;
             _texWhite = new Texture2D(1, 1);
             _texWhite.SetPixel(0, 0, Color.white);
             _texWhite.Apply();
@@ -1569,7 +1572,7 @@ namespace OngekiAndroidShim
             }
 
             // Do not pass touches or keyboard presses through to the game while Settings panel is open!
-            if (_showSettings) return;
+            if (_showSettings || _showBetaNotice) return;
 
             float sw = Screen.width > 0 ? (float)Screen.width : 1080f;
             float sh = Screen.height > 0 ? (float)Screen.height : 1920f;
@@ -1818,7 +1821,7 @@ namespace OngekiAndroidShim
 
             if (_mouseBridge != null)
             {
-                bool wantCapture = OngekiSettings.MouseLeverEnabled && !_showSettings && !_showTopMenu && !_usbHidConnected;
+                bool wantCapture = OngekiSettings.MouseLeverEnabled && !_showSettings && !_showBetaNotice && !_showTopMenu && !_usbHidConnected;
                 if (wantCapture != _mouseCaptureAllowed)
                 {
                     _mouseCaptureAllowed = wantCapture;
@@ -2056,13 +2059,14 @@ namespace OngekiAndroidShim
             float h = Screen.height;
             bool isLand = w > h;
             float minDim = Mathf.Min(w, h);
-            float topY = 4f + h * OngekiSettings.TopSafeMargin;
+            float effTopSafe = Mathf.Clamp(OngekiSettings.GetAutoTopCutoutFraction() + OngekiSettings.TopSafeMargin, 0f, 0.12f);
+            float topY = 4f + h * effTopSafe;
             float topH = isLand ? Mathf.Clamp(minDim * 0.058f, 34f, 84f) : Mathf.Clamp(h * 0.030f, 28f, 80f);
 
             // Fast-path during gameplay: ignore ALL non-Repaint IMGUI events (touch/drag/move in the lower 95% play area)
             // so multi-touch gameplay triggers only 1 Repaint pass/frame instead of 5-8 IMGUI passes!
             Event ev = Event.current;
-            if (!_showSettings && !_showTopMenu && !_showDebugLog && ev != null && ev.type != EventType.Repaint)
+            if (!_showSettings && !_showBetaNotice && !_showTopMenu && !_showDebugLog && ev != null && ev.type != EventType.Repaint)
             {
                 if (ev.type != EventType.MouseDown && ev.type != EventType.MouseUp) return;
                 if (ev.mousePosition.y > topY + topH + 28f) return;
@@ -2071,25 +2075,31 @@ namespace OngekiAndroidShim
             // Apply CJK-capable OS font if available
             if (_uiFont != null) GUI.skin.font = _uiFont;
 
-            // Clean 9:16 ONGEKI Re:Fresh cabinet side-wing backdrop (landscape & wide tablets) + letterbox mask (tall phones)
+            // Clean 9:16 ONGEKI Re:Fresh cabinet side-wing backdrop (landscape & wide tablets) + top/bottom letterbox mask (tall phones)
             if (OngekiSettings.ShowPillarbox && (ev == null || ev.type == EventType.Repaint))
             {
-                float gameW = h * (9.0f / 16.0f);
-                float gameH = w * (16.0f / 9.0f);
-                if (w > gameW + 12f)
+                Rect vp = OngekiSettings.GetGameViewportRect();
+                if (vp.width < 0.995f)
                 {
-                    float margin = (w - gameW) * 0.5f;
-                    GUI.DrawTexture(new Rect(0f, 0f, margin, h), _texWingBackdrop);
-                    GUI.DrawTexture(new Rect(w - margin, 0f, margin, h), _texWingBackdrop);
+                    float leftM = vp.x * w;
+                    float rightX = (vp.x + vp.width) * w;
+                    GUI.DrawTexture(new Rect(0f, 0f, leftM, h), _texWingBackdrop);
+                    GUI.DrawTexture(new Rect(rightX, 0f, w - rightX, h), _texWingBackdrop);
                     // Subtle luminous ONGEKI Re:Fresh neon edge framing the 9:16 gameplay viewport
-                    DrawSolidRect(new Rect(margin - 2f, 0f, 2f, h), new Color(0.18f, 0.86f, 1.00f, 0.45f));
-                    DrawSolidRect(new Rect(w - margin, 0f, 2f, h), new Color(1.00f, 0.30f, 0.60f, 0.45f));
+                    DrawSolidRect(new Rect(leftM - 2f, 0f, 2f, h), new Color(0.18f, 0.86f, 1.00f, 0.45f));
+                    DrawSolidRect(new Rect(rightX, 0f, 2f, h), new Color(1.00f, 0.30f, 0.60f, 0.45f));
                 }
-                else if (h > gameH + 12f)
+                else if (vp.height < 0.995f)
                 {
-                    float margin = (h - gameH) * 0.5f;
-                    DrawSolidRect(new Rect(0f, 0f, w, margin), Color.black);
-                    DrawSolidRect(new Rect(0f, h - margin, w, margin), Color.black);
+                    // Convert Unity viewport (y=0 bottom) to IMGUI coords (y=0 top)
+                    float topMaskH = (1.0f - (vp.y + vp.height)) * h;
+                    float botMaskY = (1.0f - vp.y) * h;
+                    if (topMaskH > 1f) DrawSolidRect(new Rect(0f, 0f, w, topMaskH), Color.black);
+                    if (botMaskY < h - 1f)
+                    {
+                        DrawSolidRect(new Rect(0f, botMaskY, w, h - botMaskY), Color.black);
+                        DrawSolidRect(new Rect(0f, botMaskY, w, 2f), new Color(0.18f, 0.86f, 1.00f, 0.35f));
+                    }
                 }
             }
 
@@ -2368,6 +2378,12 @@ namespace OngekiAndroidShim
             if (_showSettings)
             {
                 DrawSettingsModal(w, h);
+                return;
+            }
+
+            if (_showBetaNotice)
+            {
+                DrawBetaNoticeModal(w, h);
                 return;
             }
 
@@ -2719,7 +2735,7 @@ namespace OngekiAndroidShim
             else if (_settingsTab == 2) totalH = 18.6f * (rowH + gap) + 140f;
             else if (_settingsTab == 3) totalH = 17.8f * (rowH + gap) + 140f;
             else if (_settingsTab == 4) totalH = (17.6f + ModLoader.Entries.Count) * (rowH + gap) + 180f;
-            else if (_settingsTab == 5) totalH = 15.5f * (rowH + gap) + 160f;
+            else if (_settingsTab == 5) totalH = 16.8f * (rowH + gap) + 170f;
 
             _scrollViewRect = viewRect;
             _scrollMaxY = Mathf.Max(0f, totalH - viewRect.height);
@@ -3312,15 +3328,22 @@ namespace OngekiAndroidShim
             {
                 // ---- TAB 5: ABOUT / DISCLAIMER / OPEN-SOURCE CREDITS ----
                 // Card 1: App & Links
-                float ab1H = cardPad * 2f + rowH * 0.95f + rowH * 1.05f + 2f * rowH + gap * 2.2f;
+                float ab1H = cardPad * 2f + rowH * 0.95f + rowH * 1.05f + 3f * rowH + gap * 2.9f;
                 DrawCardFrame(0, y, innerW, ab1H, rowH, "关于 AkariDX", cCyan);
                 float cy = y + cardPad + rowH * 0.95f;
                 GUI.Box(new Rect(cardPad, cy, cardInnerW, rowH * 1.05f), GUIContent.none, _cachedStatusBadgeStyle);
                 GUI.Label(new Rect(cardPad + 14f, cy, cardInnerW - 28f, rowH * 1.05f),
-                    "AkariDX · Android Ver.1.50 · 作者 @Roxycrhhh", labelStyle);
+                    "AkariDX · Android Ver.1.50 (测试版) · @Roxycrhhh", labelStyle);
                 cy += rowH * 1.05f + gap * 0.8f;
 
-                if (GUI.Button(new Rect(cardPad, cy, cardInnerW, rowH), "B站主页 · @Roxycrhhh (675277794) ›", _cachedCloseBtnStyle))
+                if (GUI.Button(new Rect(cardPad, cy, cardInnerW, rowH), "B站动态反馈 · 遇到问题点此反馈 ›", _cachedCloseBtnStyle))
+                {
+                    Application.OpenURL("https://space.bilibili.com/675277794/dynamic");
+                    ShowToast("正在打开 B站动态...");
+                }
+                cy += rowH + gap * 0.7f;
+
+                if (GUI.Button(new Rect(cardPad, cy, cardInnerW, rowH), "B站主页 · @Roxycrhhh (675277794) ›", _cachedActionMintStyle))
                 {
                     Application.OpenURL("https://space.bilibili.com/675277794");
                     ShowToast("正在打开 B站主页...");
@@ -3386,6 +3409,90 @@ namespace OngekiAndroidShim
                 float thumbY = viewRect.y + 6f + frac * (trackH - thumbH);
                 DrawSolidRect(new Rect(barX + 1f, viewRect.y + 6f, 4f, trackH), new Color(0.20f, 0.45f, 0.70f, 0.18f));
                 GUI.DrawTexture(new Rect(barX, thumbY, 6f, thumbH), _texScrollThumb);
+            }
+        }
+
+        private void DrawBetaNoticeModal(float w, float h)
+        {
+            DrawSolidRect(new Rect(0, 0, w, h), new Color(0.01f, 0.03f, 0.08f, 0.84f));
+
+            bool isLand = w > h;
+            float minDim = Mathf.Min(w, h);
+            int baseFont = Mathf.Max(13, (int)(minDim * (isLand ? 0.025f : 0.023f)));
+            float rowH = baseFont * 2.15f;
+            float pad = 22f;
+            float gap = 14f;
+
+            float cardW = isLand ? Mathf.Clamp(w * 0.54f, 520f, 960f) : Mathf.Clamp(w * 0.88f, 320f, 860f);
+            float innerW = cardW - pad * 2f;
+
+            string body =
+                "AkariDX 当前处于测试阶段，部分机型或功能可能存在异常。\n" +
+                "如遇到闪退、卡顿、刷卡异常或适配问题，欢迎前往 B 站动态反馈！";
+            float bodyH = Mathf.Max(rowH * 1.9f, _cachedLabelStyle.CalcHeight(new GUIContent(body), innerW) + 14f);
+
+            float hdrH = baseFont * 2.4f;
+            float btnBlockH = isLand ? (rowH * 1.15f) : (rowH * 2.25f + gap * 0.65f);
+            float cardH = pad * 2f + hdrH + 14f + bodyH + gap + rowH + gap + btnBlockH;
+            float cardX = (w - cardW) * 0.5f;
+            float cardY = (h - cardH) * 0.5f;
+
+            GUI.Box(new Rect(cardX, cardY, cardW, cardH), GUIContent.none, _cachedPanelCardStyle);
+
+            float cy = cardY + pad;
+            if (_texSparkle != null)
+                GUI.DrawTexture(new Rect(cardX + pad, cy + hdrH * 0.16f, baseFont * 0.95f, baseFont * 0.95f), _texSparkle);
+            _cachedSectionTitleStyle.normal.textColor = new Color(1.00f, 0.84f, 0.24f, 1f);
+            GUI.Label(new Rect(cardX + pad + baseFont * 1.25f, cy, innerW - baseFont * 1.3f, hdrH * 0.60f),
+                "测试阶段提示", _cachedSectionTitleStyle);
+            GUI.Label(new Rect(cardX + pad + baseFont * 1.25f, cy + hdrH * 0.56f, innerW - baseFont * 1.3f, hdrH * 0.44f),
+                "AkariDX · Android Beta", _cachedSubLabelStyle);
+            GUI.DrawTexture(new Rect(cardX + pad, cy + hdrH + 4f, innerW, 3f), _texHeaderGrad);
+            cy += hdrH + 16f;
+
+            GUI.Label(new Rect(cardX + pad, cy, innerW, bodyH), body, _cachedLabelStyle);
+            cy += bodyH + gap;
+
+            if (DrawToggleRow(cardX + pad, cy, innerW, rowH, "下次不再自动弹出",
+                _betaDontShowAgain, _betaDontShowAgain ? "不再提示" : "每次提示"))
+            {
+                _betaDontShowAgain = !_betaDontShowAgain;
+            }
+            cy += rowH + gap;
+
+            if (isLand)
+            {
+                float halfW = (innerW - 12f) * 0.5f;
+                if (GUI.Button(new Rect(cardX + pad, cy, halfW, rowH * 1.15f), "前往 B 站动态反馈 ›", _cachedCloseBtnStyle))
+                {
+                    Application.OpenURL("https://space.bilibili.com/675277794/dynamic");
+                }
+                if (GUI.Button(new Rect(cardX + pad + halfW + 12f, cy, halfW, rowH * 1.15f), "进入游戏", _cachedActionCyanStyle))
+                {
+                    if (_betaDontShowAgain)
+                    {
+                        OngekiSettings.BetaNoticeDismissed = true;
+                        OngekiSettings.SaveToDisk(false);
+                    }
+                    _showBetaNotice = false;
+                }
+            }
+            else
+            {
+                if (GUI.Button(new Rect(cardX + pad, cy, innerW, rowH * 1.10f), "前往 B 站动态反馈 ›", _cachedCloseBtnStyle))
+                {
+                    Application.OpenURL("https://space.bilibili.com/675277794/dynamic");
+                }
+                cy += rowH * 1.10f + gap * 0.65f;
+                if (GUI.Button(new Rect(cardX + pad, cy, innerW, rowH * 1.10f), "进入游戏", _cachedActionCyanStyle))
+                {
+                    if (_betaDontShowAgain)
+                    {
+                        OngekiSettings.BetaNoticeDismissed = true;
+                        OngekiSettings.SaveToDisk(false);
+                    }
+                    _showBetaNotice = false;
+                }
             }
         }
 

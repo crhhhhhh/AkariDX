@@ -331,12 +331,19 @@ namespace OngekiAndroidShim
             public volatile int httpStatus;
             public byte[] respBody;
             public volatile bool aborted;
+            public long startMs;
+            public HttpWebRequest activeReq;
         }
 
         private static readonly Dictionary<int, HttpJob> _httpJobs = new Dictionary<int, HttpJob>();
         private static readonly Dictionary<string, long> _offlineHostCooldown = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private static readonly Stopwatch _httpClock = Stopwatch.StartNew();
         private static int _nextHttpId = 1;
+
+        public static void ClearOfflineCooldown()
+        {
+            lock (_offlineHostCooldown) _offlineHostCooldown.Clear();
+        }
 
         public static IntPtr HTTP_Initialize(int importCerts)
         {
@@ -396,6 +403,7 @@ namespace OngekiAndroidShim
                 Marshal.Copy(data, body, 0, size);
             }
             job.state = 1;
+            job.startMs = _httpClock.ElapsedMilliseconds;
             ThreadPool.QueueUserWorkItem(delegate { ExecuteHttpJob(job, body); });
             return handle;
         }
@@ -403,10 +411,11 @@ namespace OngekiAndroidShim
         private static void ExecuteHttpJob(HttpJob job, byte[] body)
         {
             string url = "";
+            string hostPart = "";
             try
             {
                 string ipStr = new IPAddress(BitConverter.GetBytes(job.ipv4)).ToString();
-                string hostPart = !string.IsNullOrEmpty(job.host) ? job.host : ipStr;
+                hostPart = !string.IsNullOrEmpty(job.host) ? job.host : ipStr;
                 if (job.reqHeaders.ContainsKey("Host") && !string.IsNullOrEmpty(job.reqHeaders["Host"]))
                     hostPart = job.reqHeaders["Host"];
                 string scheme = job.isTls ? "https" : "http";
@@ -420,28 +429,34 @@ namespace OngekiAndroidShim
                     return;
                 }
 
-                // Fast-fail if this host just timed out within the last 15s (keeps offline Guest mode instant!)
-                long nowMs = _httpClock.ElapsedMilliseconds;
-                lock (_offlineHostCooldown)
+                bool serverOnline = AMDaemonBackend.AllnetAuthOk;
+                // Only fast-fail via offline cooldown when ALL.Net is NOT authenticated (keeps offline Guest mode instant
+                // without ever self-banning a live server on a transient mobile-network hiccup!).
+                if (!serverOnline)
                 {
-                    long untilMs;
-                    if (_offlineHostCooldown.TryGetValue(hostPart, out untilMs) && nowMs < untilMs)
+                    long nowMs = _httpClock.ElapsedMilliseconds;
+                    lock (_offlineHostCooldown)
                     {
-                        job.lastError = 10060;
-                        job.state = 6;
-                        return;
+                        long untilMs;
+                        if (_offlineHostCooldown.TryGetValue(hostPart, out untilMs) && nowMs < untilMs)
+                        {
+                            job.lastError = 10060;
+                            job.state = 6;
+                            return;
+                        }
                     }
                 }
 
                 UnityEngine.Debug.Log("[OngekiDX] HTTP " + ((job.method == 1) ? "GET" : "POST") + " " + url + " (" + (body != null ? body.Length : 0) + " B)");
 
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                job.activeReq = req;
                 req.Method = (job.method == 1) ? "GET" : (job.method == 2 ? "HEAD" : "POST");
                 req.ServicePoint.Expect100Continue = false;
                 req.AutomaticDecompression = DecompressionMethods.None;
                 req.KeepAlive = false;
-                req.Timeout = 2000;
-                req.ReadWriteTimeout = 2000;
+                req.Timeout = serverOnline ? 10000 : 2500;
+                req.ReadWriteTimeout = serverOnline ? 12000 : 2500;
                 foreach (KeyValuePair<string, string> kv in job.reqHeaders)
                 {
                     string k = kv.Key.ToLowerInvariant();
@@ -456,6 +471,7 @@ namespace OngekiAndroidShim
                     req.ContentLength = body.Length;
                     using (Stream rs = req.GetRequestStream()) rs.Write(body, 0, body.Length);
                 }
+                if (job.aborted) { job.state = 6; return; }
                 job.state = 2;
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 {
@@ -467,9 +483,11 @@ namespace OngekiAndroidShim
                     {
                         byte[] buf = new byte[4096];
                         int n;
-                        while (s != null && (n = s.Read(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, n);
+                        while (s != null && !job.aborted && (n = s.Read(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, n);
                         job.respBody = ms.ToArray();
                     }
+                    if (job.aborted) { job.state = 6; return; }
+                    lock (_offlineHostCooldown) { _offlineHostCooldown.Remove(hostPart); }
                     UnityEngine.Debug.Log("[OngekiDX] HTTP OK " + job.httpStatus + " " + url + " (" + (job.respBody != null ? job.respBody.Length : 0) + " B)");
                     job.state = 3; // Finish
                 }
@@ -500,9 +518,10 @@ namespace OngekiAndroidShim
                 else
                 {
                     UnityEngine.Debug.LogWarning("[OngekiDX] HTTP WebException " + url + ": " + wex.Message);
-                    string hKey = !string.IsNullOrEmpty(job.host) ? job.host : new IPAddress(BitConverter.GetBytes(job.ipv4)).ToString();
-                    if (job.reqHeaders.ContainsKey("Host") && !string.IsNullOrEmpty(job.reqHeaders["Host"])) hKey = job.reqHeaders["Host"];
-                    lock (_offlineHostCooldown) { _offlineHostCooldown[hKey] = _httpClock.ElapsedMilliseconds + 15000L; }
+                    if (!AMDaemonBackend.AllnetAuthOk && !string.IsNullOrEmpty(hostPart))
+                    {
+                        lock (_offlineHostCooldown) { _offlineHostCooldown[hostPart] = _httpClock.ElapsedMilliseconds + 15000L; }
+                    }
                     job.lastError = 10060;
                     job.state = 6;
                 }
@@ -513,11 +532,42 @@ namespace OngekiAndroidShim
                 job.lastError = 90001;
                 job.state = 6;
             }
+            finally
+            {
+                job.activeReq = null;
+            }
         }
 
         public static int HTTP_procSocket(IntPtr ctx, int handle)
         {
-            lock (_httpJobs) { HttpJob j; return _httpJobs.TryGetValue(handle, out j) ? j.state : 6; }
+            HttpWebRequest reqToAbort = null;
+            int st = 6;
+            lock (_httpJobs)
+            {
+                HttpJob j;
+                if (_httpJobs.TryGetValue(handle, out j))
+                {
+                    if ((j.state == 1 || j.state == 2) && j.startMs > 0)
+                    {
+                        long limitMs = AMDaemonBackend.AllnetAuthOk ? 14000L : 4000L;
+                        if ((_httpClock.ElapsedMilliseconds - j.startMs) > limitMs)
+                        {
+                            j.aborted = true;
+                            j.lastError = 10060;
+                            j.state = 6;
+                            reqToAbort = j.activeReq;
+                            j.activeReq = null;
+                        }
+                    }
+                    st = j.state;
+                }
+            }
+            if (reqToAbort != null)
+            {
+                UnityEngine.Debug.LogWarning("[OngekiDX] HTTP watchdog aborted stalled socket handle=" + handle);
+                try { reqToAbort.Abort(); } catch { }
+            }
+            return st;
         }
         public static int HTTP_getState(IntPtr ctx, int handle) { return HTTP_procSocket(ctx, handle); }
         public static void HTTP_setState(IntPtr ctx, int handle, int state)
@@ -572,11 +622,20 @@ namespace OngekiAndroidShim
         }
         public static void HTTP_abort(IntPtr ctx, int handle)
         {
+            HttpWebRequest reqToAbort = null;
             lock (_httpJobs)
             {
                 HttpJob j;
-                if (_httpJobs.TryGetValue(handle, out j)) { j.aborted = true; j.state = 6; j.lastError = 90000; }
+                if (_httpJobs.TryGetValue(handle, out j))
+                {
+                    j.aborted = true;
+                    j.state = 6;
+                    j.lastError = 90000;
+                    reqToAbort = j.activeReq;
+                    j.activeReq = null;
+                }
             }
+            if (reqToAbort != null) { try { reqToAbort.Abort(); } catch { } }
         }
         public static void HTTP_getTLS_Version(ref int major, ref int minor, IntPtr ctx, int handle)
         {
