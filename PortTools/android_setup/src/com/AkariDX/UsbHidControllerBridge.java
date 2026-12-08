@@ -972,23 +972,79 @@ public class UsbHidControllerBridge {
         return false;
     }
 
+    private static String shSingleQuote(String s) {
+        if (s == null) return "''";
+        return "'" + s.replace("'", "'\"'\"'") + "'";
+    }
+
+    /**
+     * Launch a Root shell command safely from a 32-bit (armeabi-v7a) Android app.
+     *
+     * CRITICAL for KernelSU / SukiSU Ultra on ARM64 kernels:
+     * A 32-bit app calling execve("/system/bin/su") enters compat_sys_execve, which can bypass
+     * 64-bit KernelSU kprobe/syscall hooks and return EACCES (error=13).
+     * Trampolining through 64-bit /system/bin/sh transitions to native AArch64 first so
+     * exec /system/bin/su enters 64-bit sys_execve and hits KernelSU/Magisk cleanly!
+     */
+    private static Process spawnSuProcess(String shellCmd) throws java.io.IOException {
+        String quoted = shSingleQuote(shellCmd);
+        String[][] attempts = new String[][] {
+            new String[] { "/system/bin/sh", "-c", "exec /system/bin/su -c " + quoted },
+            new String[] { "/system/bin/sh", "-c", "exec su -c " + quoted },
+            new String[] { "/system/bin/su", "-c", shellCmd },
+            new String[] { "su", "-c", shellCmd }
+        };
+        java.io.IOException lastErr = null;
+        for (int i = 0; i < attempts.length; i++) {
+            try {
+                return Runtime.getRuntime().exec(attempts[i]);
+            } catch (java.io.IOException ioe) {
+                lastErr = ioe;
+            }
+        }
+        if (lastErr != null) throw lastErr;
+        throw new java.io.IOException("No su binary executable");
+    }
+
     private static List<String> runSuProbeLines() {
         List<String> lines = new ArrayList<String>();
-        Process proc = null;
-        try {
-            proc = Runtime.getRuntime().exec(new String[]{"su", "-c", ROOT_PROBE_CMD});
-            java.io.BufferedReader br = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(proc.getInputStream()));
-            String line;
-            while ((line = br.readLine()) != null) {
-                lines.add(line);
-            }
-            proc.waitFor();
-        } catch (Throwable t) {
-            Log.w(TAG, "Root su probe failed: " + t.getMessage());
-        } finally {
-            if (proc != null) {
-                try { proc.destroy(); } catch (Throwable ignored) {}
+        String quoted = shSingleQuote(ROOT_PROBE_CMD);
+        String[][] attempts = new String[][] {
+            new String[] { "/system/bin/sh", "-c", "exec /system/bin/su -c " + quoted },
+            new String[] { "/system/bin/sh", "-c", "exec su -c " + quoted },
+            new String[] { "/system/bin/su", "-c", ROOT_PROBE_CMD },
+            new String[] { "su", "-c", ROOT_PROBE_CMD }
+        };
+
+        for (int a = 0; a < attempts.length; a++) {
+            Process proc = null;
+            List<String> cur = new ArrayList<String>();
+            boolean gotUid0 = false;
+            try {
+                proc = Runtime.getRuntime().exec(attempts[a]);
+                java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(proc.getInputStream()));
+                String line;
+                while ((line = br.readLine()) != null) {
+                    cur.add(line);
+                    if (line.equals("UID=0")) gotUid0 = true;
+                }
+                proc.waitFor();
+                if (gotUid0) {
+                    Log.i(TAG, "Root su probe OK via attempt #" + a + " (" + cur.size() + " lines)");
+                    return cur;
+                }
+                // Capture stderr for diagnostics
+                java.io.BufferedReader er = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(proc.getErrorStream()));
+                String errLine = er.readLine();
+                Log.w(TAG, "Root probe attempt #" + a + " exit=" + proc.exitValue() + " err=" + errLine);
+            } catch (Throwable t) {
+                Log.w(TAG, "Root probe attempt #" + a + " exc: " + t.getMessage());
+            } finally {
+                if (proc != null) {
+                    try { proc.destroy(); } catch (Throwable ignored) {}
+                }
             }
         }
         return lines;
@@ -1039,7 +1095,11 @@ public class UsbHidControllerBridge {
     private static void connectRootEvdevSync() {
         List<String> lines = runSuProbeLines();
         boolean isRoot = false;
-        int evSize = 24; // default 64-bit ARM64 Linux struct input_event
+        // /system/bin/cat is a native 64-bit ELF on all 64-bit Android kernels, so kernel evdev_read()
+        // always writes 24-byte struct input_event (even though uname -m inside a 32-bit app child
+        // reports armv8l due to PER_LINUX32!). Check SUPPORTED_64_BIT_ABIS directly!
+        boolean is64Kernel = (Build.SUPPORTED_64_BIT_ABIS != null && Build.SUPPORTED_64_BIT_ABIS.length > 0);
+        int evSize = is64Kernel ? 24 : 16;
         List<RootEvNode> knownNodes = new ArrayList<RootEvNode>();
         List<RootEvNode> usbNodes = new ArrayList<RootEvNode>();
 
@@ -1049,7 +1109,7 @@ public class UsbHidControllerBridge {
                 isRoot = true;
             } else if (ln.startsWith("ARCH=")) {
                 String arch = ln.substring(5).trim().toLowerCase();
-                evSize = (arch.contains("64")) ? 24 : 16;
+                if (arch.contains("64") || arch.contains("v8")) evSize = 24;
             } else if (ln.startsWith("EV|")) {
                 String[] p = ln.split("\\|", -1);
                 if (p.length >= 8) {
@@ -1075,7 +1135,7 @@ public class UsbHidControllerBridge {
         }
 
         if (!isRoot) {
-            sStatusText = "无 Root 权限，键鼠手台请使用下方「手台驱动 DLL」模式";
+            sStatusText = "未获取到 Root（KSU 刚授权请彻底重启本 App；无 Root 请用下方 DLL 模式）";
             Log.w(TAG, "Root evdev connect aborted: no su/root access");
             return;
         }
@@ -1102,7 +1162,7 @@ public class UsbHidControllerBridge {
             // Validate path strictly (/dev/input/eventN) before passing to su
             if (!node.path.matches("/dev/input/event[0-9]+")) continue;
             try {
-                final Process proc = Runtime.getRuntime().exec(new String[]{"su", "-c", "cat " + node.path});
+                final Process proc = spawnSuProcess("cat " + node.path);
                 sRootProcs.add(proc);
                 Thread th = new Thread(new Runnable() {
                     @Override
