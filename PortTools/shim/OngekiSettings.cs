@@ -71,6 +71,10 @@ namespace OngekiAndroidShim
         public static bool ModsEnabled = true;
         public static string ModsDirPath = ""; // Empty = default <RootPath>/mods
         public static string DisabledMods = ""; // Pipe-separated disabled mod IDs
+        // External Arcade Controller Driver DLL (managed C# mu3io.dll or Android ARMv7 .so)
+        public static bool ControllerDllEnabled = true;
+        public static string ControllerDllDirPath = ""; // Empty = default <RootPath>/controllers
+        public static string SelectedControllerDll = ""; // Preferred driver filename
         public static bool BetaNoticeDismissed = false;
         private static int _nativeScreenW = 0;
         private static int _nativeScreenH = 0;
@@ -255,6 +259,9 @@ namespace OngekiAndroidShim
                     else if (k == "ModsEnabled") ModsEnabled = ParseBool(v, ModsEnabled);
                     else if (k == "ModsDirPath") ModsDirPath = v;
                     else if (k == "DisabledMods") DisabledMods = v;
+                    else if (k == "ControllerDllEnabled") ControllerDllEnabled = ParseBool(v, ControllerDllEnabled);
+                    else if (k == "ControllerDllDirPath") ControllerDllDirPath = v;
+                    else if (k == "SelectedControllerDll") SelectedControllerDll = v;
                     else if (k == "BetaNoticeDismissed") BetaNoticeDismissed = ParseBool(v, BetaNoticeDismissed);
                     else if (k == "KeyLeftWall") KeyLeftWall = ParseKey(v, KeyLeftWall);
                     else if (k == "KeyLeft1") KeyLeft1 = ParseKey(v, KeyLeft1);
@@ -526,6 +533,14 @@ namespace OngekiAndroidShim
             string p = (ModsDirPath ?? "").Trim();
             if (string.IsNullOrEmpty(p))
                 return PathRedirect.RootPath + "/mods";
+            return p.Replace('\\', '/').TrimEnd('/');
+        }
+
+        public static string GetEffectiveControllersDir()
+        {
+            string p = (ControllerDllDirPath ?? "").Trim();
+            if (string.IsNullOrEmpty(p))
+                return PathRedirect.RootPath + "/controllers";
             return p.Replace('\\', '/').TrimEnd('/');
         }
 
@@ -940,6 +955,9 @@ namespace OngekiAndroidShim
                 sb.AppendLine("ModsEnabled=" + (ModsEnabled ? "1" : "0"));
                 sb.AppendLine("ModsDirPath=" + (ModsDirPath ?? ""));
                 sb.AppendLine("DisabledMods=" + (DisabledMods ?? ""));
+                sb.AppendLine("ControllerDllEnabled=" + (ControllerDllEnabled ? "1" : "0"));
+                sb.AppendLine("ControllerDllDirPath=" + (ControllerDllDirPath ?? ""));
+                sb.AppendLine("SelectedControllerDll=" + (SelectedControllerDll ?? ""));
                 sb.AppendLine("BetaNoticeDismissed=" + (BetaNoticeDismissed ? "1" : "0"));
                 sb.AppendLine();
                 sb.AppendLine("[Keyboard]");

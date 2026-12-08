@@ -15,7 +15,9 @@ import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.util.Log;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 
 /**
  * Universal Android USB HID Direct Controller Bridge for AkariDX.
@@ -44,10 +46,26 @@ public class UsbHidControllerBridge {
     private static volatile String sDeviceName = "";
     private static volatile String sStatusText = "未连接 USB 直连手台";
     private static volatile int sPacketCount = 0;
+    private static volatile int sConnectedVid = 0;
+    private static volatile int sConnectedPid = 0;
 
+    private static UsbDevice sCurrentDev = null;
     private static UsbDeviceConnection sConn = null;
-    private static UsbInterface sIntf = null;
-    private static Thread sReaderThread = null;
+    private static final List<UsbInterface> sClaimedIntfs = new ArrayList<UsbInterface>();
+    private static final List<Thread> sReaderThreads = new ArrayList<Thread>();
+
+    // Raw USB pass-through handle for C# Controller DLL drivers (supports Vendor-Specific / CDC / custom HID!)
+    private static final Object RAW_LOCK = new Object();
+    private static UsbDeviceConnection sRawConn = null;
+    private static UsbInterface sRawIntf = null;
+    private static UsbEndpoint sRawInEp = null;
+    private static UsbEndpoint sRawOutEp = null;
+    private static volatile boolean sRawConnected = false;
+    private static volatile int sRawVid = 0;
+    private static volatile int sRawPid = 0;
+    private static volatile int sPendingRawVid = 0;
+    private static volatile int sPendingRawPid = 0;
+    private static volatile int sPendingRawIntf = -1;
 
     // Decoded live inputs (lock-protected)
     private static float sAccumDeltaX = 0.0f;
@@ -55,6 +73,7 @@ public class UsbHidControllerBridge {
     private static float sAbsLeverNorm = 0.0f; // -1.0 .. +1.0
     private static final boolean[] sUnityKeys = new boolean[512];
     private static volatile int sLastPressedUnityKey = 0;
+    private static volatile int sGamepadButtonMask = 0; // HID UsagePage 0x09 buttons 1..32 -> bits 0..31
 
     // Parsed HID report layout
     private static class HidLayout {
@@ -85,6 +104,12 @@ public class UsbHidControllerBridge {
         int joyXLogMin = 0;
         int joyXLogMax = 65535;
 
+        // Gamepad/Arcade buttons (UsagePage 0x09)
+        int btnReportId = -1;
+        int btnBitOff = -1;
+        int btnCount = 0;
+        int btnUsageMin = 1;
+
         String describe() {
             StringBuilder sb = new StringBuilder();
             if (kbdReportId >= 0) {
@@ -103,7 +128,11 @@ public class UsbHidControllerBridge {
             if (joyReportId >= 0) {
                 sb.append("JOY_X(id=").append(joyReportId)
                   .append(",bit=").append(joyXBitOff)
-                  .append(",sz=").append(joyXBitSize).append(")");
+                  .append(",sz=").append(joyXBitSize).append(") ");
+            }
+            if (btnReportId >= 0 && btnCount > 0) {
+                sb.append("BTN(id=").append(btnReportId)
+                  .append(",x").append(btnCount).append(")");
             }
             return sb.toString().trim();
         }
@@ -112,12 +141,32 @@ public class UsbHidControllerBridge {
     private static final BroadcastReceiver sPermReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (intent == null || !ACTION_USB_PERM.equals(intent.getAction())) return;
+            if (intent == null) return;
+            String act = intent.getAction();
+            if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(act)) {
+                UsbDevice det = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                if (det != null && sCurrentDev != null && det.getDeviceId() == sCurrentDev.getDeviceId()) {
+                    disconnect();
+                    sStatusText = "USB 手台已拔出";
+                }
+                if (det != null && sRawConnected && det.getVendorId() == sRawVid && det.getProductId() == sRawPid) {
+                    closeRawDevice();
+                }
+                return;
+            }
+            if (!ACTION_USB_PERM.equals(act)) return;
             UsbDevice dev = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
             boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
             if (granted && dev != null) {
-                openAndStartDevice(context, dev);
+                if (sPendingRawIntf >= 0 && dev.getVendorId() == sPendingRawVid && dev.getProductId() == sPendingRawPid) {
+                    int idx = sPendingRawIntf;
+                    sPendingRawIntf = -1;
+                    openRawDeviceInternal(context, dev, idx);
+                } else {
+                    openAndStartDevice(context, dev);
+                }
             } else {
+                sPendingRawIntf = -1;
                 sStatusText = "用户取消了 USB 手台授权";
                 Log.w(TAG, "USB permission denied for " + (dev != null ? dev.getDeviceName() : "null"));
             }
@@ -128,6 +177,7 @@ public class UsbHidControllerBridge {
         if (sReceiverRegistered || act == null) return;
         sReceiverRegistered = true;
         IntentFilter filter = new IntentFilter(ACTION_USB_PERM);
+        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         try {
             if (Build.VERSION.SDK_INT >= 33) {
                 act.getApplicationContext().registerReceiver(sPermReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -159,8 +209,9 @@ public class UsbHidControllerBridge {
         return false;
     }
 
-    private static UsbInterface findHidInterface(UsbDevice dev) {
-        if (dev == null) return null;
+    private static List<UsbInterface> findAllHidInterfaces(UsbDevice dev) {
+        List<UsbInterface> list = new ArrayList<UsbInterface>();
+        if (dev == null) return list;
         for (int i = 0; i < dev.getInterfaceCount(); i++) {
             UsbInterface intf = dev.getInterface(i);
             if (intf.getInterfaceClass() == UsbConstants.USB_CLASS_HID) {
@@ -168,12 +219,19 @@ public class UsbHidControllerBridge {
                     UsbEndpoint ep = intf.getEndpoint(e);
                     if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT &&
                         ep.getDirection() == UsbConstants.USB_DIR_IN) {
-                        return intf;
+                        list.add(intf);
+                        break;
                     }
                 }
             }
+            if (list.size() >= 4) break;
         }
-        return null;
+        return list;
+    }
+
+    private static UsbInterface findHidInterface(UsbDevice dev) {
+        List<UsbInterface> list = findAllHidInterfaces(dev);
+        return list.isEmpty() ? null : list.get(0);
     }
 
     /**
@@ -253,22 +311,9 @@ public class UsbHidControllerBridge {
         disconnect();
         try {
             UsbManager mgr = (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
-            final UsbInterface intf = findHidInterface(dev);
-            if (mgr == null || intf == null) {
+            List<UsbInterface> hidIntfs = findAllHidInterfaces(dev);
+            if (mgr == null || hidIntfs.isEmpty()) {
                 sStatusText = "找不到 USB HID 接口";
-                return;
-            }
-            UsbEndpoint inEp = null;
-            for (int e = 0; e < intf.getEndpointCount(); e++) {
-                UsbEndpoint ep = intf.getEndpoint(e);
-                if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT &&
-                    ep.getDirection() == UsbConstants.USB_DIR_IN) {
-                    inEp = ep;
-                    break;
-                }
-            }
-            if (inEp == null) {
-                sStatusText = "找不到 HID 中断输入端点";
                 return;
             }
 
@@ -277,69 +322,94 @@ public class UsbHidControllerBridge {
                 sStatusText = "无法打开 USB 设备 (权限不足)";
                 return;
             }
-            if (!conn.claimInterface(intf, true)) {
-                conn.close();
+
+            sConn = conn;
+            sCurrentDev = dev;
+            sConnectedVid = dev.getVendorId();
+            sConnectedPid = dev.getProductId();
+            sDeviceName = safeDevLabel(dev);
+            sPacketCount = 0;
+            sRunning = true;
+
+            StringBuilder layoutSummary = new StringBuilder();
+            int startedCount = 0;
+
+            for (int idx = 0; idx < hidIntfs.size(); idx++) {
+                final UsbInterface intf = hidIntfs.get(idx);
+                UsbEndpoint inEp = null;
+                for (int e = 0; e < intf.getEndpointCount(); e++) {
+                    UsbEndpoint ep = intf.getEndpoint(e);
+                    if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT &&
+                        ep.getDirection() == UsbConstants.USB_DIR_IN) {
+                        inEp = ep;
+                        break;
+                    }
+                }
+                if (inEp == null) continue;
+                if (!conn.claimInterface(intf, true)) {
+                    Log.w(TAG, "Could not claim HID interface #" + intf.getId());
+                    continue;
+                }
+                sClaimedIntfs.add(intf);
+
+                byte[] rdesc = new byte[1024];
+                int rlen = conn.controlTransfer(
+                        0x81, 0x06, 0x2200, intf.getId(), rdesc, rdesc.length, 500);
+
+                final HidLayout layout = (rlen > 0) ? parseHidDescriptor(rdesc, rlen) : buildFallbackLayout(dev);
+                if (idx == 0 && layout.mouseReportId < 0 && layout.kbdReportId < 0 && layout.joyReportId < 0 && layout.btnReportId < 0) {
+                    HidLayout fb = buildFallbackLayout(dev);
+                    layout.hasReportIds = fb.hasReportIds;
+                    layout.kbdReportId = fb.kbdReportId;
+                    layout.kbdModBitOff = fb.kbdModBitOff;
+                    layout.kbdBitmapBitOff = fb.kbdBitmapBitOff;
+                    layout.kbdBitmapUsageMin = fb.kbdBitmapUsageMin;
+                    layout.kbdBitmapCount = fb.kbdBitmapCount;
+                    layout.mouseReportId = fb.mouseReportId;
+                    layout.mouseXBitOff = fb.mouseXBitOff;
+                    layout.mouseXBitSize = fb.mouseXBitSize;
+                    layout.mouseXIsAbs = fb.mouseXIsAbs;
+                }
+
+                String desc = layout.describe();
+                if (desc.length() > 0) {
+                    if (layoutSummary.length() > 0) layoutSummary.append(" + ");
+                    layoutSummary.append(desc);
+                }
+
+                final UsbEndpoint epIn = inEp;
+                final int maxPkt = Math.max(64, epIn.getMaxPacketSize());
+                Thread th = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+                        byte[] buf = new byte[maxPkt];
+                        while (sRunning) {
+                            int n = conn.bulkTransfer(epIn, buf, buf.length, 50);
+                            if (n > 0) {
+                                processHidPacket(buf, n, layout);
+                            } else if (n < 0) {
+                                try { Thread.sleep(1); } catch (InterruptedException ie) { break; }
+                            }
+                        }
+                    }
+                }, "AkariUsbHidReader-" + intf.getId());
+                th.setDaemon(true);
+                th.start();
+                sReaderThreads.add(th);
+                startedCount++;
+            }
+
+            if (startedCount == 0) {
+                disconnect();
                 sStatusText = "无法接管 USB HID 接口";
                 return;
             }
 
-            // Fetch raw HID Report Descriptor via standard USB control transfer (GET_DESCRIPTOR 0x22)
-            byte[] rdesc = new byte[1024];
-            int rlen = conn.controlTransfer(
-                    0x81,           // Device-to-Host | Standard | Interface
-                    0x06,           // GET_DESCRIPTOR
-                    0x2200,         // HID Report Descriptor (0x22), index 0
-                    intf.getId(),   // Interface number
-                    rdesc, rdesc.length, 500);
-
-            final HidLayout layout = (rlen > 0) ? parseHidDescriptor(rdesc, rlen) : buildFallbackLayout(dev);
-            if (layout.mouseReportId < 0 && layout.kbdReportId < 0 && layout.joyReportId < 0) {
-                // Fallback for known Yuancon Lite if descriptor transfer was short
-                HidLayout fb = buildFallbackLayout(dev);
-                layout.hasReportIds = fb.hasReportIds;
-                layout.kbdReportId = fb.kbdReportId;
-                layout.kbdModBitOff = fb.kbdModBitOff;
-                layout.kbdBitmapBitOff = fb.kbdBitmapBitOff;
-                layout.kbdBitmapUsageMin = fb.kbdBitmapUsageMin;
-                layout.kbdBitmapCount = fb.kbdBitmapCount;
-                layout.mouseReportId = fb.mouseReportId;
-                layout.mouseXBitOff = fb.mouseXBitOff;
-                layout.mouseXBitSize = fb.mouseXBitSize;
-                layout.mouseXIsAbs = fb.mouseXIsAbs;
-            }
-
-            Log.i(TAG, "Connected USB HID: " + safeDevLabel(dev) +
-                    " rdesc=" + rlen + "B layout=[" + layout.describe() + "]");
-
-            sConn = conn;
-            sIntf = intf;
-            sDeviceName = safeDevLabel(dev);
             sConnected = true;
-            sRunning = true;
-            sPacketCount = 0;
-            sStatusText = "已直连: " + sDeviceName + " [" + layout.describe() + "]";
-
-            final UsbEndpoint epIn = inEp;
-            final int maxPkt = Math.max(64, epIn.getMaxPacketSize());
-
-            sReaderThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
-                    byte[] buf = new byte[maxPkt];
-                    while (sRunning) {
-                        int n = conn.bulkTransfer(epIn, buf, buf.length, 50);
-                        if (n > 0) {
-                            processHidPacket(buf, n, layout);
-                        } else if (n < 0) {
-                            // Timeout returns -1 on Android bulkTransfer; check if device detached
-                            try { Thread.sleep(1); } catch (InterruptedException ie) { break; }
-                        }
-                    }
-                }
-            }, "AkariUsbHidReader");
-            sReaderThread.setDaemon(true);
-            sReaderThread.start();
+            String sum = layoutSummary.length() > 0 ? layoutSummary.toString() : (startedCount + " 接口");
+            sStatusText = "已直连: " + sDeviceName + " [" + sum + "]";
+            Log.i(TAG, "Connected USB HID (" + startedCount + " intf): " + sDeviceName + " [" + sum + "]");
         } catch (Throwable t) {
             sStatusText = "USB 直连失败: " + t.getMessage();
             Log.w(TAG, "openAndStartDevice err: " + t.getMessage());
@@ -350,23 +420,29 @@ public class UsbHidControllerBridge {
     public static void disconnect() {
         sRunning = false;
         sConnected = false;
-        Thread th = sReaderThread;
-        sReaderThread = null;
-        if (th != null) {
-            try { th.join(120); } catch (InterruptedException ignored) {}
+        sCurrentDev = null;
+        sConnectedVid = 0;
+        sConnectedPid = 0;
+        List<Thread> threads = new ArrayList<Thread>(sReaderThreads);
+        sReaderThreads.clear();
+        for (int i = 0; i < threads.size(); i++) {
+            try { threads.get(i).join(120); } catch (InterruptedException ignored) {}
         }
         UsbDeviceConnection conn = sConn;
-        UsbInterface intf = sIntf;
         sConn = null;
-        sIntf = null;
+        List<UsbInterface> intfs = new ArrayList<UsbInterface>(sClaimedIntfs);
+        sClaimedIntfs.clear();
         if (conn != null) {
-            try { if (intf != null) conn.releaseInterface(intf); } catch (Throwable ignored) {}
+            for (int i = 0; i < intfs.size(); i++) {
+                try { conn.releaseInterface(intfs.get(i)); } catch (Throwable ignored) {}
+            }
             try { conn.close(); } catch (Throwable ignored) {}
         }
         synchronized (LOCK) {
             for (int i = 0; i < sUnityKeys.length; i++) sUnityKeys[i] = false;
             sAccumDeltaX = 0.0f;
             sHasAbsLever = false;
+            sGamepadButtonMask = 0;
         }
         sStatusText = "未连接 USB 直连手台";
     }
@@ -525,6 +601,14 @@ public class UsbHidControllerBridge {
                                 }
                             }
                         }
+                        // Gamepad / Arcade Button Page (0x09) inside Joystick / Gamepad / Vendor
+                        else if (usagePage == 0x09 && isVariable && reportSize == 1 && reportCount > 0
+                                && !(topAppUsagePage == 0x01 && topAppUsage == 0x02)) {
+                            l.btnReportId = reportId;
+                            l.btnBitOff = curBitOff;
+                            l.btnCount = Math.min(32, reportCount);
+                            l.btnUsageMin = (usageMin >= 0) ? usageMin : 1;
+                        }
                     }
 
                     bitOffByReport[reportId] = curBitOff + totalBits;
@@ -584,6 +668,11 @@ public class UsbHidControllerBridge {
                 float norm = ((float) (raw - l.joyXLogMin) / (float) span) * 2.0f - 1.0f;
                 sAbsLeverNorm = Math.max(-1.0f, Math.min(1.0f, norm));
                 sHasAbsLever = true;
+            }
+
+            // 2b. Gamepad / Arcade button bitmask (UsagePage 0x09)
+            if (l.btnReportId >= 0 && rid == l.btnReportId && l.btnBitOff >= 0 && l.btnCount > 0) {
+                sGamepadButtonMask = readBits(data, len, l.btnBitOff, l.btnCount, false);
             }
 
             // 3. Keyboard packet (NKRO bitmap or 6KRO array)
@@ -712,5 +801,161 @@ public class UsbHidControllerBridge {
 
     public static String getStatusText() {
         return sStatusText;
+    }
+
+    public static int getGamepadButtonMask() {
+        return sGamepadButtonMask;
+    }
+
+    public static int getConnectedVid() {
+        return sConnectedVid;
+    }
+
+    public static int getConnectedPid() {
+        return sConnectedPid;
+    }
+
+    public static String getDeviceSummaryList(Activity activity) {
+        if (activity == null) activity = sActivity;
+        if (activity == null) return "无 Activity 上下文";
+        try {
+            UsbManager mgr = (UsbManager) activity.getSystemService(Context.USB_SERVICE);
+            if (mgr == null) return "不支持 USB Host";
+            HashMap<String, UsbDevice> map = mgr.getDeviceList();
+            if (map == null || map.isEmpty()) return "未检测到任何 USB 设备";
+            StringBuilder sb = new StringBuilder();
+            for (UsbDevice d : map.values()) {
+                if (sb.length() > 0) sb.append(" | ");
+                sb.append(String.format("%04X:%04X %s (%d口)",
+                        d.getVendorId(), d.getProductId(), safeDevLabel(d), d.getInterfaceCount()));
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return "枚举失败: " + t.getMessage();
+        }
+    }
+
+    // ---- Raw USB Pass-Through API for Custom C# Controller DLL Drivers (AkariControllerApi) ----
+
+    public static boolean openRawDevice(Activity activity, int vid, int pid, int interfaceIndex) {
+        if (activity == null) activity = sActivity;
+        if (activity == null) return false;
+        sActivity = activity;
+        ensureReceiver(activity);
+        try {
+            UsbManager mgr = (UsbManager) activity.getSystemService(Context.USB_SERVICE);
+            if (mgr == null) return false;
+            HashMap<String, UsbDevice> map = mgr.getDeviceList();
+            if (map == null || map.isEmpty()) return false;
+            UsbDevice target = null;
+            for (UsbDevice d : map.values()) {
+                boolean vidOk = (vid == 0 || d.getVendorId() == vid);
+                boolean pidOk = (pid == 0 || d.getProductId() == pid);
+                if (vidOk && pidOk) { target = d; break; }
+            }
+            if (target == null) return false;
+            int idx = Math.max(0, Math.min(interfaceIndex, target.getInterfaceCount() - 1));
+            if (mgr.hasPermission(target)) {
+                return openRawDeviceInternal(activity, target, idx);
+            } else {
+                sPendingRawVid = target.getVendorId();
+                sPendingRawPid = target.getProductId();
+                sPendingRawIntf = idx;
+                int flags = (Build.VERSION.SDK_INT >= 31) ? PendingIntent.FLAG_MUTABLE : 0;
+                Intent piIntent = new Intent(ACTION_USB_PERM);
+                piIntent.setPackage(activity.getPackageName());
+                PendingIntent pi = PendingIntent.getBroadcast(activity, 1, piIntent, flags);
+                mgr.requestPermission(target, pi);
+                return false;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "openRawDevice err: " + t.getMessage());
+            return false;
+        }
+    }
+
+    private static boolean openRawDeviceInternal(Context ctx, UsbDevice dev, int interfaceIndex) {
+        closeRawDevice();
+        synchronized (RAW_LOCK) {
+            try {
+                UsbManager mgr = (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
+                if (mgr == null || dev == null || interfaceIndex < 0 || interfaceIndex >= dev.getInterfaceCount())
+                    return false;
+                UsbInterface intf = dev.getInterface(interfaceIndex);
+                UsbDeviceConnection conn = mgr.openDevice(dev);
+                if (conn == null) return false;
+                if (!conn.claimInterface(intf, true)) {
+                    conn.close();
+                    return false;
+                }
+                UsbEndpoint inEp = null, outEp = null;
+                for (int e = 0; e < intf.getEndpointCount(); e++) {
+                    UsbEndpoint ep = intf.getEndpoint(e);
+                    if (ep.getDirection() == UsbConstants.USB_DIR_IN && inEp == null) inEp = ep;
+                    else if (ep.getDirection() == UsbConstants.USB_DIR_OUT && outEp == null) outEp = ep;
+                }
+                sRawConn = conn;
+                sRawIntf = intf;
+                sRawInEp = inEp;
+                sRawOutEp = outEp;
+                sRawVid = dev.getVendorId();
+                sRawPid = dev.getProductId();
+                sRawConnected = true;
+                Log.i(TAG, String.format("Raw USB opened for Controller DLL: %04X:%04X intf=%d", sRawVid, sRawPid, interfaceIndex));
+                return true;
+            } catch (Throwable t) {
+                Log.w(TAG, "openRawDeviceInternal err: " + t.getMessage());
+                closeRawDevice();
+                return false;
+            }
+        }
+    }
+
+    public static void closeRawDevice() {
+        synchronized (RAW_LOCK) {
+            sRawConnected = false;
+            sRawVid = 0;
+            sRawPid = 0;
+            sRawInEp = null;
+            sRawOutEp = null;
+            if (sRawConn != null) {
+                try { if (sRawIntf != null) sRawConn.releaseInterface(sRawIntf); } catch (Throwable ignored) {}
+                try { sRawConn.close(); } catch (Throwable ignored) {}
+                sRawConn = null;
+                sRawIntf = null;
+            }
+        }
+    }
+
+    public static boolean isRawConnected() {
+        return sRawConnected;
+    }
+
+    public static byte[] rawBulkRead(int maxLen, int timeoutMs) {
+        synchronized (RAW_LOCK) {
+            if (!sRawConnected || sRawConn == null || sRawInEp == null || maxLen <= 0) return null;
+            byte[] buf = new byte[maxLen];
+            int n = sRawConn.bulkTransfer(sRawInEp, buf, maxLen, timeoutMs);
+            if (n <= 0) return null;
+            if (n == maxLen) return buf;
+            byte[] trimmed = new byte[n];
+            System.arraycopy(buf, 0, trimmed, 0, n);
+            return trimmed;
+        }
+    }
+
+    public static int rawBulkWrite(byte[] data, int timeoutMs) {
+        synchronized (RAW_LOCK) {
+            if (!sRawConnected || sRawConn == null || sRawOutEp == null || data == null) return -1;
+            return sRawConn.bulkTransfer(sRawOutEp, data, data.length, timeoutMs);
+        }
+    }
+
+    public static int rawControlTransfer(int reqType, int req, int val, int idx, byte[] buf, int timeoutMs) {
+        synchronized (RAW_LOCK) {
+            if (!sRawConnected || sRawConn == null) return -1;
+            int len = (buf != null) ? buf.length : 0;
+            return sRawConn.controlTransfer(reqType, req, val, idx, buf, len, timeoutMs);
+        }
     }
 }

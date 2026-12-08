@@ -14,10 +14,12 @@
 - **纯 C# 音频解码 + 低延迟直通输出**（`HcaDecoder.cs` + `CriAudioEngine.cs`）
   - 后台线程软解 HCA v2 / ADX 音频，直接送进 Unity `OnAudioFilterRead` 256-sample DSP 混音回调，不依赖闭源原生音频库，绕开 Unity 默认 800ms 流式缓冲。
   - 支持主音量 / BGM / 音效人声独立调节，带 `-300ms ~ +300ms` 音频偏移校准。
-- **触控 + 外接键盘 / 鼠标**（`OngekiTouchUI.cs`）
-  - 默认横屏双侧大按键布局（设置里可切回竖屏），包含 `LW / L1~L3 / R1~R3 / RW`、`L-M / R-M` 和双侧摇杆条（绝对/相对拖动、灵敏度、方向反转都可调）。
+- **触控 + 外接手台（USB 直连 / `mu3io` DLL 驱动 / 键鼠）**（`OngekiTouchUI.cs` + `UsbHidControllerBridge.java` + `ControllerDllManager.cs`）
+  - 默认横屏双侧大按键布局（设置里可切回竖屏，自动适配挖孔屏），包含 `LW / L1~L3 / R1~R3 / RW`、`L-M / R-M` 和双侧摇杆条（绝对/相对拖动、灵敏度、方向反转都可调）。
+  - **USB OTG 手台直连**：支持多接口复合 USB HID 手台（同时接管键盘按键 + 鼠标编码器 + HID Gamepad 按钮位图与绝对值摇杆），内置 10 键 + 摇杆实时测试条与 USB 设备查看。
+  - **手台驱动 DLL (`mu3io`)**：支持直接热加载标准 `mu3io` 接口的 **C# 托管 `.dll`**（含直通安卓 USB 原始读写的 `AkariControllerApi`）与 **Android `armeabi-v7a` `.so`**；并提供 **`UdpMu3ioController.dll` + `pc_mu3io_udp_bridge.py`**，可将任意 PC 端 Windows 原生 `mu3io.dll` 手台以 500Hz 低延迟通过局域网/USB 桥接到安卓端（详见 [`PortTools/controllers_sdk/README.md`](PortTools/controllers_sdk/README.md)）。
   - 支持 USB / 蓝牙外接键盘全 16 键位自定义，外接鼠标也能直接当摇杆推。
-  - 设置面板分为「网络/Aime、外接键盘、触控/手感、音频/系统、扩展/Mod、关于」6 个分页，内容区可直接手指上下滑动。
+  - 设置面板分为「网络/Aime、外接手台、触控/手感、音频/系统、扩展/Mod、关于」6 个分页，内容区可直接手指上下滑动。
 - **按需实体 NFC 刷卡**（`NfcAimeBridge.java`）
   - 只有停在刷卡界面或设置页时才开启 NFC 读卡，进歌打谱和切后台自动关闭，不占帧率。
   - 支持 **MIFARE 经典卡**、**Amusement IC（本地解密 FeliCa Lite-S 印刷 20 位卡号）**、**全国交通联合公交卡（自动左补 0 到 20 位）**；刷卡页可正常查看访问码与二维码。
@@ -146,6 +148,7 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
     ├── android_ab_override/                 # 构建出的 ab_override 改名为 android_ab_override
     ├── DEVICE/
     │   └── aime.txt                         # 20 位纯数字卡号（不放也会自动生成）
+    ├── controllers/                         # 可选：手台驱动 DLL（C# mu3io .dll / ARMv7 .so）
     ├── mods/                                # 可选：自定义补丁/资源
     ├── mu3.ini                              # 可选
     └── segatools.ini                        # 可选
@@ -164,6 +167,7 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
   - 离线玩：打开「强制离线访客模式」或点「随机生成」卡号就行。
   - 联机：填入你自己的服务器地址、Keychip ID 和 20 位卡号，点「保存并重新联网认证」（会自动写回 `segatools.ini` 和 `DEVICE/aime.txt`）。
   - NFC 刷卡：带 NFC 的手机默认开启按需刷卡，到刷卡界面贴卡即可。
+- **外接手台**：支持 USB OTG 直连（点「扫描连接」并授予权限）、加载 `/sdcard/AkariDX/controllers/` 下的 `mu3io` 手台驱动 DLL（含通过 `pc_mu3io_udp_bridge.py` 转发 PC 端原生 `mu3io.dll`），并提供 10 键 + 摇杆实时测试条与全键位自定义。
 - **触控 / 手感**：默认横屏双侧大按键，可在设置里调整摇杆灵敏度、反转方向、绝对/相对模式，或者切换竖屏。
 - **音频 / 系统**：普通手机建议分辨率 `720p` / `900p` + 锁 `60` 帧；平板或旗舰机可以开 `1080p` / `1440p` + `120 / 不限`。用蓝牙耳机的话在音频偏移里微调一下延迟。
 
@@ -173,10 +177,11 @@ powershell -ExecutionPolicy Bypass -File .\PortTools\deploy_and_run.ps1
 
 ```text
 PortTools/
-├── shim/                     # C# 运行时兼容层（音频解码、触控与设置 UI、联网/刷卡、动态 AB 转换、ModLoader）
+├── shim/                     # C# 运行时兼容层（音频解码、触控与设置 UI、联网/刷卡、手台 DLL 管理器、ModLoader）
+├── controllers_sdk/          # 手台驱动 DLL 开发模板、UdpMu3ioController 与 PC mu3io.dll 500Hz UDP 桥接脚本
 ├── patcher/                  # Mono.Cecil IL 补丁工具
 ├── native/                   # 可选/早期 ARMv7 C 参考垫片（当前全部功能已在 shim 中纯 C# 实现）
-├── android_setup/            # 安卓外壳（导入向导 SetupActivity、按需 NFC 桥接 NfcAimeBridge、Manifest）
+├── android_setup/            # 安卓外壳（导入向导 SetupActivity、按需 NFC、USB HID 多接口桥接、Manifest）
 ├── convert_assets.py         # PC 场景与内置着色器 GLCore -> GLES3 转换
 ├── prune_giant_shaders.py    # 裁剪巨型 Shader 死变体
 ├── convert_shader_bundles.py # 外部 AssetBundle 着色器批转换

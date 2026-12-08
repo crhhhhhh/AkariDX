@@ -161,6 +161,11 @@ namespace OngekiAndroidShim
         private bool _usbHidConnected;
         private string _usbHidStatus = "未连接 USB 直连手台";
         private int _usbHidPackets;
+        private string _usbDeviceListText = "";
+        private int _liveTestBtnMask = 0;
+        private float _liveTestLever = 0f;
+        private short _prevDllLeverRaw = 0;
+        private bool _hasPrevDllLever = false;
         private Texture2D _texInputBox;
         private Texture2D _texHeaderGrad;
         private Texture2D _texModalBanner;
@@ -259,6 +264,7 @@ namespace OngekiAndroidShim
             if (Instance != null) return;
             OngekiSettings.EnsureLoaded();
             ModLoader.Initialize();
+            ControllerDllManager.Initialize();
             Debug.Log("[OngekiDX] AutoInit! activeScene=" + UnityEngine.SceneManagement.SceneManager.GetActiveScene().name +
                 " scenesInBuild=" + UnityEngine.SceneManagement.SceneManager.sceneCountInBuildSettings +
                 " obbExists=" + File.Exists("/sdcard/Android/obb/com.AkariDX/main.1.com.AkariDX.obb") +
@@ -901,12 +907,14 @@ namespace OngekiAndroidShim
         void OnApplicationQuit()
         {
             SetNfcReaderActive(false);
+            ControllerDllManager.Unload();
             CriAudioEngine.ShutdownAllAudio();
         }
 
         void OnDestroy()
         {
             SetNfcReaderActive(false);
+            ControllerDllManager.Unload();
             CriAudioEngine.ShutdownAllAudio();
             Application.logMessageReceived -= OnUnityLog;
             UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
@@ -1571,8 +1579,20 @@ namespace OngekiAndroidShim
                 if (now <= kv.Value) CurrentButtons[kv.Key] = true;
             }
 
+            if (OngekiSettings.ControllerDllEnabled && ControllerDllManager.IsActive)
+            {
+                ControllerDllManager.PollFrame();
+            }
+
             // Do not pass touches or keyboard presses through to the game while Settings panel is open!
-            if (_showSettings || _showBetaNotice) return;
+            if (_showSettings || _showBetaNotice)
+            {
+                if (_showSettings && _settingsTab == 1)
+                {
+                    UpdateLiveControllerTestPreview();
+                }
+                return;
+            }
 
             float sw = Screen.width > 0 ? (float)Screen.width : 1080f;
             float sh = Screen.height > 0 ? (float)Screen.height : 1920f;
@@ -1728,6 +1748,148 @@ namespace OngekiAndroidShim
 
             // External USB / Bluetooth Mouse & Simulated KB+Mouse Arcade Controller Lever
             UpdateNativeMouseLever(sw);
+
+            // Direct USB HID Gamepad buttons (for HID-Gamepad arcade controllers)
+            if (_usbHidConnected && _usbHidBridge != null)
+            {
+                try
+                {
+                    int gpMask = _usbHidBridge.CallStatic<int>("getGamepadButtonMask");
+                    if (gpMask != 0)
+                    {
+                        if ((gpMask & (1 << 0)) != 0) CurrentButtons[ID_LEFT_WALL]  = true;
+                        if ((gpMask & (1 << 1)) != 0) CurrentButtons[ID_LEFT_1]     = true;
+                        if ((gpMask & (1 << 2)) != 0) CurrentButtons[ID_LEFT_2]     = true;
+                        if ((gpMask & (1 << 3)) != 0) CurrentButtons[ID_LEFT_3]     = true;
+                        if ((gpMask & (1 << 4)) != 0) CurrentButtons[ID_RIGHT_1]    = true;
+                        if ((gpMask & (1 << 5)) != 0) CurrentButtons[ID_RIGHT_2]    = true;
+                        if ((gpMask & (1 << 6)) != 0) CurrentButtons[ID_RIGHT_3]    = true;
+                        if ((gpMask & (1 << 7)) != 0) CurrentButtons[ID_RIGHT_WALL] = true;
+                        if ((gpMask & (1 << 8)) != 0) CurrentButtons[ID_LEFT_MENU]  = true;
+                        if ((gpMask & (1 << 9)) != 0) CurrentButtons[ID_RIGHT_MENU] = true;
+                        if ((gpMask & (1 << 10)) != 0) CurrentButtons[ID_TEST]      = true;
+                        if ((gpMask & (1 << 11)) != 0) CurrentButtons[ID_SERVICE]   = true;
+                    }
+                }
+                catch { }
+            }
+
+            // Controller Driver DLL (standard mu3io ABI)
+            if (OngekiSettings.ControllerDllEnabled && ControllerDllManager.IsActive)
+            {
+                byte op = ControllerDllManager.LastOpBtns;
+                byte lb = ControllerDllManager.LastLeftBtns;
+                byte rb = ControllerDllManager.LastRightBtns;
+                if ((op & 0x01) != 0) CurrentButtons[ID_TEST]       = true;
+                if ((op & 0x02) != 0) CurrentButtons[ID_SERVICE]    = true;
+                if ((lb & 0x01) != 0) CurrentButtons[ID_LEFT_1]     = true;
+                if ((lb & 0x02) != 0) CurrentButtons[ID_LEFT_2]     = true;
+                if ((lb & 0x04) != 0) CurrentButtons[ID_LEFT_3]     = true;
+                if ((lb & 0x08) != 0) CurrentButtons[ID_LEFT_WALL]  = true;
+                if ((lb & 0x10) != 0) CurrentButtons[ID_LEFT_MENU]  = true;
+                if ((rb & 0x01) != 0) CurrentButtons[ID_RIGHT_1]    = true;
+                if ((rb & 0x02) != 0) CurrentButtons[ID_RIGHT_2]    = true;
+                if ((rb & 0x04) != 0) CurrentButtons[ID_RIGHT_3]    = true;
+                if ((rb & 0x08) != 0) CurrentButtons[ID_RIGHT_WALL] = true;
+                if ((rb & 0x10) != 0) CurrentButtons[ID_RIGHT_MENU] = true;
+
+                if (ControllerDllManager.HasLeverOutput)
+                {
+                    short curRaw = ControllerDllManager.LastLeverRaw;
+                    if (!_hasPrevDllLever)
+                    {
+                        _prevDllLeverRaw = curRaw;
+                        _hasPrevDllLever = true;
+                        if (curRaw != 0)
+                        {
+                            float dllNorm0 = (float)curRaw / 32767.0f;
+                            float dllSign0 = OngekiSettings.LeverInvert ? -1.0f : 1.0f;
+                            LeverValue = Mathf.Clamp(dllNorm0 * OngekiSettings.LeverSensitivity * dllSign0, -1.0f, 1.0f);
+                        }
+                    }
+                    else if (curRaw != _prevDllLeverRaw)
+                    {
+                        _prevDllLeverRaw = curRaw;
+                        float dllNorm = (float)curRaw / 32767.0f;
+                        float dllSign = OngekiSettings.LeverInvert ? -1.0f : 1.0f;
+                        LeverValue = Mathf.Clamp(dllNorm * OngekiSettings.LeverSensitivity * dllSign, -1.0f, 1.0f);
+                    }
+                }
+            }
+            else
+            {
+                _hasPrevDllLever = false;
+            }
+        }
+
+        private void UpdateLiveControllerTestPreview()
+        {
+            // Bit order for 10-key tester bar: [0..9] = LW, L1, L2, L3, R1, R2, R3, RW, LM, RM
+            int mask = 0;
+            if (IsKeyHeld(OngekiSettings.KeyLeftWall))  mask |= (1 << 0);
+            if (IsKeyHeld(OngekiSettings.KeyLeft1))     mask |= (1 << 1);
+            if (IsKeyHeld(OngekiSettings.KeyLeft2))     mask |= (1 << 2);
+            if (IsKeyHeld(OngekiSettings.KeyLeft3))     mask |= (1 << 3);
+            if (IsKeyHeld(OngekiSettings.KeyRight1))    mask |= (1 << 4);
+            if (IsKeyHeld(OngekiSettings.KeyRight2))    mask |= (1 << 5);
+            if (IsKeyHeld(OngekiSettings.KeyRight3))    mask |= (1 << 6);
+            if (IsKeyHeld(OngekiSettings.KeyRightWall)) mask |= (1 << 7);
+            if (IsKeyHeld(OngekiSettings.KeyLeftMenu))  mask |= (1 << 8);
+            if (IsKeyHeld(OngekiSettings.KeyRightMenu)) mask |= (1 << 9);
+
+            float lev = _liveTestLever;
+            float sign = OngekiSettings.LeverInvert ? -1.0f : 1.0f;
+
+            if (_usbHidConnected && _usbHidBridge != null)
+            {
+                try
+                {
+                    mask |= (_usbHidBridge.CallStatic<int>("getGamepadButtonMask") & 0x3FF);
+                    if (_usbHidBridge.CallStatic<bool>("hasAbsLever"))
+                    {
+                        float ax = _usbHidBridge.CallStatic<float>("getAbsLever");
+                        lev = Mathf.Clamp(ax * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                    }
+                    else
+                    {
+                        float udx = _usbHidBridge.CallStatic<float>("consumeDeltaX");
+                        if (udx != 0.0f)
+                            lev = Mathf.Clamp(lev + (udx / 320.0f) * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                    }
+                }
+                catch { }
+            }
+
+            if (OngekiSettings.ControllerDllEnabled && ControllerDllManager.IsActive)
+            {
+                byte lb = ControllerDllManager.LastLeftBtns;
+                byte rb = ControllerDllManager.LastRightBtns;
+                if ((lb & 0x08) != 0) mask |= (1 << 0);
+                if ((lb & 0x01) != 0) mask |= (1 << 1);
+                if ((lb & 0x02) != 0) mask |= (1 << 2);
+                if ((lb & 0x04) != 0) mask |= (1 << 3);
+                if ((rb & 0x01) != 0) mask |= (1 << 4);
+                if ((rb & 0x02) != 0) mask |= (1 << 5);
+                if ((rb & 0x04) != 0) mask |= (1 << 6);
+                if ((rb & 0x08) != 0) mask |= (1 << 7);
+                if ((lb & 0x10) != 0) mask |= (1 << 8);
+                if ((rb & 0x10) != 0) mask |= (1 << 9);
+
+                if (ControllerDllManager.HasLeverOutput)
+                {
+                    float dllNorm = (float)ControllerDllManager.LastLeverRaw / 32767.0f;
+                    lev = Mathf.Clamp(dllNorm * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                }
+            }
+
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            bool kL = IsKeyHeld(OngekiSettings.KeyLeverLeft);
+            bool kR = IsKeyHeld(OngekiSettings.KeyLeverRight);
+            if (kL && !kR) lev = Mathf.Clamp(lev - OngekiSettings.KeyLeverSpeed * dt, -1.0f, 1.0f);
+            else if (kR && !kL) lev = Mathf.Clamp(lev + OngekiSettings.KeyLeverSpeed * dt, -1.0f, 1.0f);
+
+            _liveTestBtnMask = mask;
+            _liveTestLever = lev;
         }
 
         private void EnsureMouseLeverBridge()
@@ -2564,11 +2726,11 @@ namespace OngekiAndroidShim
             GUIStyle fieldStyle = _cachedModalInputStyle;
             GUIStyle bStyle = _cachedModalBtnStyle;
 
-            string[] tabTitles = new string[] { "网络 / Aime", "外接键盘", "触控 / 手感", "音频 / 系统", "扩展 / Mod", "关于" };
-            string[] portraitTabTitles = new string[] { "网络", "键盘", "触控", "系统", "扩展", "关于" };
+            string[] tabTitles = new string[] { "网络 / Aime", "外接手台", "触控 / 手感", "音频 / 系统", "扩展 / Mod", "关于" };
+            string[] portraitTabTitles = new string[] { "网络", "手台", "触控", "系统", "扩展", "关于" };
             string[] tabSubTitles = new string[] {
                 "联机 · Aime · NFC",
-                "USB 手台 · 键位 · 鼠标摇杆",
+                "USB 直连 · DLL 驱动 · 键位 · 摇杆",
                 "方向 · 布局 · 摇杆手感",
                 "音量 · 延迟 · 分辨率 · 帧率",
                 "导入向导 · 曲包 · Mod",
@@ -2617,6 +2779,11 @@ namespace OngekiAndroidShim
                         _settingsScroll = Vector2.zero;
                         _scrollVelY = 0f;
                         _rebindingSlot = -1;
+                        if (t == 1)
+                        {
+                            ControllerDllManager.ScanDrivers(false);
+                            _nextMouseStatPoll = 0f;
+                        }
                         if (t == 4)
                         {
                             int pc, mc;
@@ -2704,6 +2871,11 @@ namespace OngekiAndroidShim
                         _settingsScroll = Vector2.zero;
                         _scrollVelY = 0f;
                         _rebindingSlot = -1;
+                        if (t == 1)
+                        {
+                            ControllerDllManager.ScanDrivers(false);
+                            _nextMouseStatPoll = 0f;
+                        }
                         if (t == 4)
                         {
                             int pc, mc;
@@ -2731,7 +2903,7 @@ namespace OngekiAndroidShim
             // Compute scrollable height per tab
             float totalH = 1200f;
             if (_settingsTab == 0) totalH = 17.5f * (rowH + gap) + 120f;
-            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 10.2f) * (rowH + gap) + 100f;
+            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 19.8f + ControllerDllManager.Entries.Count * 1.15f + (string.IsNullOrEmpty(_usbDeviceListText) ? 0f : 1.4f)) * (rowH + gap) + 160f;
             else if (_settingsTab == 2) totalH = 18.6f * (rowH + gap) + 140f;
             else if (_settingsTab == 3) totalH = 17.8f * (rowH + gap) + 140f;
             else if (_settingsTab == 4) totalH = (17.6f + ModLoader.Entries.Count) * (rowH + gap) + 180f;
@@ -2867,9 +3039,11 @@ namespace OngekiAndroidShim
             }
             else if (_settingsTab == 1)
             {
-                // ---- TAB 1: USB ARCADE CONTROLLER & EXTERNAL KEYBOARD ----
-                float usbCardH = cardPad * 2f + rowH * 0.95f + rowH * 2.05f + gap * 1.5f;
-                DrawCardFrame(0, y, innerW, usbCardH, rowH, "USB 手台直连", cPink);
+                // ---- TAB 1: USB ARCADE CONTROLLER, DLL DRIVER (mu3io), & EXTERNAL KEYBOARD ----
+                // Card 1: USB HID Direct Connect + Live 10-Key & Lever Tester
+                bool hasUsbList = !string.IsNullOrEmpty(_usbDeviceListText);
+                float usbCardH = cardPad * 2f + rowH * 0.95f + rowH * 3.80f + (hasUsbList ? rowH * 1.35f : 0f) + gap * 2.4f;
+                DrawCardFrame(0, y, innerW, usbCardH, rowH, "USB 手台直连 & 实时测试", cPink);
                 float ucy = y + cardPad + rowH * 0.95f;
                 GUI.Box(new Rect(cardPad, ucy, cardInnerW, rowH * 0.96f), GUIContent.none, _cachedStatusBadgeStyle);
                 float uDotSz = Mathf.Clamp(rowH * 0.25f, 10f, 18f);
@@ -2879,12 +3053,155 @@ namespace OngekiAndroidShim
                 GUI.color = uPrevC;
                 GUI.Label(new Rect(cardPad + 24f + uDotSz, ucy, cardInnerW - 36f - uDotSz, rowH * 0.96f),
                     _usbHidConnected ? (_usbHidStatus + " (" + _usbHidPackets + ")") : _usbHidStatus, labelStyle);
-                ucy += rowH + gap * 0.7f;
-                if (GUI.Button(new Rect(cardPad, ucy, cardInnerW * 0.56f, rowH), "扫描连接 USB 手台", _cachedActionCyanStyle))
+                ucy += rowH + gap * 0.55f;
+
+                if (GUI.Button(new Rect(cardPad, ucy, cardInnerW * 0.40f, rowH), "扫描连接", _cachedActionCyanStyle))
                     TriggerManualUsbHidConnect();
-                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.59f, ucy, cardInnerW * 0.41f, rowH), "断开", bStyle))
+                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.42f, ucy, cardInnerW * 0.34f, rowH), "查看 USB", bStyle))
+                {
+                    _usbDeviceListText = AkariControllerApi.ListUsbDevices();
+                    ShowToast("已刷新已连接 USB 设备列表");
+                }
+                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.78f, ucy, cardInnerW * 0.22f, rowH), "断开", bStyle))
                     TriggerUsbHidDisconnect();
+                ucy += rowH + gap * 0.55f;
+
+                if (hasUsbList)
+                {
+                    GUI.Label(new Rect(cardPad, ucy, cardInnerW, rowH * 1.25f), _usbDeviceListText, subLabelStyle);
+                    ucy += rowH * 1.35f;
+                }
+
+                // Live 10-Key Button Monitor Strip (USB HID + DLL + Keyboard)
+                string[] testLabels = new string[] { "LW", "L1", "L2", "L3", "R1", "R2", "R3", "RW", "LM", "RM" };
+                Color[] testCols = new Color[] {
+                    new Color(0.78f, 0.28f, 1.00f, 1f), new Color(1.00f, 0.24f, 0.36f, 1f),
+                    new Color(0.14f, 0.89f, 0.44f, 1f), new Color(0.16f, 0.56f, 1.00f, 1f),
+                    new Color(1.00f, 0.24f, 0.36f, 1f), new Color(0.14f, 0.89f, 0.44f, 1f),
+                    new Color(0.16f, 0.56f, 1.00f, 1f), new Color(0.78f, 0.28f, 1.00f, 1f),
+                    new Color(1.00f, 0.32f, 0.52f, 1f), new Color(1.00f, 0.82f, 0.22f, 1f)
+                };
+                float kGap = 4f;
+                float kW = (cardInnerW - kGap * 9f) / 10.0f;
+                float kH = rowH * 0.88f;
+                for (int bi = 0; bi < 10; bi++)
+                {
+                    bool pressed = ((_liveTestBtnMask & (1 << bi)) != 0);
+                    Rect kr = new Rect(cardPad + bi * (kW + kGap), ucy, kW, kH);
+                    Color tc = testCols[bi];
+                    DrawSolidRect(kr, pressed ? tc : new Color(tc.r * 0.22f, tc.g * 0.22f, tc.b * 0.28f, 0.88f));
+                    DrawSolidRect(new Rect(kr.x, kr.yMax - 3f, kr.width, 3f), tc);
+                    GUI.Label(kr, testLabels[bi], _cachedSideMenuStyle);
+                }
+                ucy += kH + gap * 0.45f;
+
+                // Live Lever Position Bar
+                float levBarH = rowH * 0.62f;
+                Rect lTrack = new Rect(cardPad, ucy, cardInnerW, levBarH);
+                DrawSolidRect(lTrack, new Color(0.05f, 0.08f, 0.16f, 0.94f));
+                DrawSolidRect(new Rect(lTrack.x + lTrack.width * 0.5f - 1f, lTrack.y, 2f, levBarH), new Color(0.45f, 0.85f, 1f, 0.45f));
+                float knobW2 = Mathf.Clamp(cardInnerW * 0.08f, 16f, 44f);
+                float knobX2 = lTrack.x + ((_liveTestLever + 1.0f) * 0.5f) * (lTrack.width - knobW2);
+                DrawSolidRect(new Rect(knobX2, lTrack.y + 2f, knobW2, levBarH - 4f), cCyan);
+                GUI.Label(new Rect(lTrack.x + 8f, lTrack.y, lTrack.width - 16f, levBarH),
+                    string.Format("摇杆实时值: {0:+0.00;-0.00;0.00}", _liveTestLever), subLabelStyle);
                 y += usbCardH + gap;
+
+                // Card 2: Controller Driver DLL (mu3io)
+                int drvCount = ControllerDllManager.Entries.Count;
+                float dllCardH = cardPad * 2f + rowH * 0.95f + rowH * 4.95f + (drvCount > 0 ? drvCount * (rowH + 6f) : rowH * 0.90f) + gap * 3.0f;
+                DrawCardFrame(0, y, innerW, dllCardH, rowH, "手台驱动 DLL (mu3io)", cGold);
+                float dcy = y + cardPad + rowH * 0.95f;
+
+                GUI.Box(new Rect(cardPad, dcy, cardInnerW, rowH * 0.96f), GUIContent.none, _cachedStatusBadgeStyle);
+                Color dPrevC = GUI.color;
+                GUI.color = ControllerDllManager.IsActive ? cMint : (OngekiSettings.ControllerDllEnabled ? cGold : cPink);
+                GUI.DrawTexture(new Rect(cardPad + 14f, dcy + (rowH * 0.96f - uDotSz) * 0.5f, uDotSz, uDotSz), _texDot);
+                GUI.color = dPrevC;
+                GUI.Label(new Rect(cardPad + 24f + uDotSz, dcy, cardInnerW - 36f - uDotSz, rowH * 0.96f),
+                    ControllerDllManager.GetLiveStatusText(), labelStyle);
+                dcy += rowH + gap * 0.55f;
+
+                if (DrawToggleRow(cardPad, dcy, cardInnerW, rowH, "启用手台驱动 DLL",
+                    OngekiSettings.ControllerDllEnabled, OngekiSettings.ControllerDllEnabled ? "已启用" : "已关闭"))
+                {
+                    OngekiSettings.ControllerDllEnabled = !OngekiSettings.ControllerDllEnabled;
+                    OngekiSettings.SaveToDisk(false);
+                    if (OngekiSettings.ControllerDllEnabled)
+                    {
+                        ControllerDllManager.ScanDrivers(true);
+                        ShowToast(ControllerDllManager.IsActive ? ("已加载: " + ControllerDllManager.ActiveName) : ControllerDllManager.StatusText);
+                    }
+                    else
+                    {
+                        ControllerDllManager.Unload();
+                        ShowToast("已关闭手台驱动 DLL");
+                    }
+                }
+                dcy += rowH + gap * 0.55f;
+
+                GUI.Label(new Rect(cardPad, dcy, cardInnerW, rowH * 0.68f), "驱动目录 (留空默认 " + OngekiSettings.GetEffectiveControllersDir() + ")", subLabelStyle);
+                dcy += rowH * 0.68f;
+                OngekiSettings.ControllerDllDirPath = GUI.TextField(new Rect(cardPad, dcy, cardInnerW, rowH),
+                    OngekiSettings.ControllerDllDirPath ?? "", fieldStyle);
+                dcy += rowH + gap * 0.55f;
+
+                if (GUI.Button(new Rect(cardPad, dcy, cardInnerW * 0.36f, rowH), "扫描并加载", _cachedActionMintStyle))
+                {
+                    OngekiSettings.ControllerDllEnabled = true;
+                    OngekiSettings.SaveToDisk(false);
+                    ControllerDllManager.Unload();
+                    ControllerDllManager.ScanDrivers(true);
+                    ShowToast(ControllerDllManager.IsActive ? ("已加载: " + ControllerDllManager.ActiveName) : ControllerDllManager.StatusText);
+                }
+                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.38f, dcy, cardInnerW * 0.24f, rowH), "卸载", bStyle))
+                {
+                    ControllerDllManager.Unload();
+                    ShowToast("已卸载当前手台 DLL");
+                }
+                if (GUI.Button(new Rect(cardPad + cardInnerW * 0.64f, dcy, cardInnerW * 0.36f, rowH), "生成示例源码", _cachedActionCyanStyle))
+                {
+                    ShowToast(ControllerDllManager.CreateSampleControllerTemplate());
+                    ControllerDllManager.ScanDrivers(false);
+                }
+                dcy += rowH + gap * 0.55f;
+
+                if (drvCount == 0)
+                {
+                    GUI.Label(new Rect(cardPad, dcy, cardInnerW, rowH * 0.85f),
+                        "未检测到驱动，请将 .dll / .so 放入 " + OngekiSettings.GetEffectiveControllersDir(), subLabelStyle);
+                }
+                else
+                {
+                    for (int di = 0; di < drvCount; di++)
+                    {
+                        ControllerDllManager.DriverEntry de = ControllerDllManager.Entries[di];
+                        if ((di & 1) == 0)
+                            DrawSolidRect(new Rect(cardPad - 4f, dcy - 2f, cardInnerW + 8f, rowH + 4f), new Color(1f, 1f, 1f, 0.03f));
+                        bool isLoaded = ControllerDllManager.IsActive &&
+                            string.Equals(ControllerDllManager.ActiveName, de.FileName, StringComparison.OrdinalIgnoreCase);
+                        string rowTitle = de.FileName + " [" + de.Kind + "] · " + de.Status;
+                        GUI.Label(new Rect(cardPad, dcy, cardInnerW * 0.74f, rowH), rowTitle, de.Compatible ? labelStyle : subLabelStyle);
+                        if (de.Compatible)
+                        {
+                            if (GUI.Button(new Rect(cardPad + cardInnerW * 0.76f, dcy, cardInnerW * 0.24f, rowH),
+                                isLoaded ? "已加载" : "加载", isLoaded ? _cachedActionMintStyle : bStyle))
+                            {
+                                OngekiSettings.ControllerDllEnabled = true;
+                                OngekiSettings.SelectedControllerDll = de.FileName;
+                                OngekiSettings.SaveToDisk(false);
+                                bool ok = ControllerDllManager.LoadDriver(de.FullPath);
+                                ShowToast(ok ? ("已加载: " + de.FileName) : ControllerDllManager.StatusText);
+                            }
+                        }
+                        else
+                        {
+                            GUI.Label(new Rect(cardPad + cardInnerW * 0.76f, dcy, cardInnerW * 0.24f, rowH), "需C#/桥接", subLabelStyle);
+                        }
+                        dcy += rowH + 6f;
+                    }
+                }
+                y += dllCardH + gap;
 
                 float kbCardH = cardPad * 2f + rowH * 1.85f + KeySlotNames.Length * (rowH + 6f);
                 DrawCardFrame(0, y, innerW, kbCardH, rowH, "键盘映射", cCyan);
