@@ -1882,6 +1882,22 @@ namespace OngekiAndroidShim
                 }
             }
 
+            if (_mouseBridge != null && OngekiSettings.MouseLeverEnabled)
+            {
+                try
+                {
+                    float mdx = _mouseBridge.CallStatic<float>("consumeDeltaX");
+                    if (mdx != 0.0f)
+                        lev = Mathf.Clamp(lev + (mdx / 320.0f) * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                    else if (_mouseBridge.CallStatic<bool>("isJoystickActive"))
+                    {
+                        float jx = _mouseBridge.CallStatic<float>("getJoystickX");
+                        lev = Mathf.Clamp(jx * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                    }
+                }
+                catch { }
+            }
+
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             bool kL = IsKeyHeld(OngekiSettings.KeyLeverLeft);
             bool kR = IsKeyHeld(OngekiSettings.KeyLeverRight);
@@ -1955,7 +1971,12 @@ namespace OngekiAndroidShim
                 {
                     AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
                     if (act != null)
+                    {
                         _usbHidBridge.CallStatic("manualConnectAny", act);
+                        _usbHidStatus = _usbHidBridge.CallStatic<string>("getStatusText") ?? _usbHidStatus;
+                        _usbDeviceListText = _usbHidBridge.CallStatic<string>("getDeviceSummaryList", act) ?? "";
+                        ShowToast(_usbHidStatus);
+                    }
                 }
                 _nextMouseStatPoll = 0f;
             }
@@ -3059,8 +3080,17 @@ namespace OngekiAndroidShim
                     TriggerManualUsbHidConnect();
                 if (GUI.Button(new Rect(cardPad + cardInnerW * 0.42f, ucy, cardInnerW * 0.34f, rowH), "查看 USB", bStyle))
                 {
-                    _usbDeviceListText = AkariControllerApi.ListUsbDevices();
-                    ShowToast("已刷新已连接 USB 设备列表");
+                    string usbList = AkariControllerApi.ListUsbDevices();
+                    string inList = "";
+                    if (_mouseBridge != null)
+                    {
+                        try { inList = _mouseBridge.CallStatic<string>("getExternalInputSummary") ?? ""; }
+                        catch { inList = ""; }
+                    }
+                    _usbDeviceListText = string.IsNullOrEmpty(inList)
+                        ? ("USB: " + usbList)
+                        : ("USB: " + usbList + " | 输入设备: " + inList);
+                    ShowToast("已刷新 USB 与输入设备列表");
                 }
                 if (GUI.Button(new Rect(cardPad + cardInnerW * 0.78f, ucy, cardInnerW * 0.22f, rowH), "断开", bStyle))
                     TriggerUsbHidDisconnect();

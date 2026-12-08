@@ -143,6 +143,19 @@ public class UsbHidControllerBridge {
         public void onReceive(Context context, Intent intent) {
             if (intent == null) return;
             String act = intent.getAction();
+            if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(act)) {
+                UsbDevice att = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                Log.i(TAG, "USB device attached broadcast: " + (att != null ? safeDevLabel(att) : "null"));
+                if (att != null && isKnownArcadeController(att) && !sConnected) {
+                    UsbManager mgr = (UsbManager) context.getSystemService(Context.USB_SERVICE);
+                    if (mgr != null && mgr.hasPermission(att)) {
+                        openAndStartDevice(context, att);
+                    } else if (sActivity != null) {
+                        scanAndConnect(sActivity, true);
+                    }
+                }
+                return;
+            }
             if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(act)) {
                 UsbDevice det = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
                 if (det != null && sCurrentDev != null && det.getDeviceId() == sCurrentDev.getDeviceId()) {
@@ -177,10 +190,12 @@ public class UsbHidControllerBridge {
         if (sReceiverRegistered || act == null) return;
         sReceiverRegistered = true;
         IntentFilter filter = new IntentFilter(ACTION_USB_PERM);
+        filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         try {
             if (Build.VERSION.SDK_INT >= 33) {
-                act.getApplicationContext().registerReceiver(sPermReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                // MUST be RECEIVER_EXPORTED on Android 13+/14+ (HyperOS) so system_server USB permission broadcasts arrive!
+                act.getApplicationContext().registerReceiver(sPermReceiver, filter, Context.RECEIVER_EXPORTED);
             } else {
                 act.getApplicationContext().registerReceiver(sPermReceiver, filter);
             }
@@ -199,6 +214,8 @@ public class UsbHidControllerBridge {
         // DJDAO / Gamo2 ONTROLLER
         if (vid == 0x0E8F && pid == 0x1218) return true;
         if (vid == 0x1CCF && pid == 0x2333) return true;
+        // SEGA IO4 / mu3io-simgeki
+        if (vid == 0x0CA3 && pid == 0x0021) return true;
         String prod = dev.getProductName();
         if (prod != null) {
             String lp = prod.toLowerCase();
@@ -217,7 +234,8 @@ public class UsbHidControllerBridge {
             if (intf.getInterfaceClass() == UsbConstants.USB_CLASS_HID) {
                 for (int e = 0; e < intf.getEndpointCount(); e++) {
                     UsbEndpoint ep = intf.getEndpoint(e);
-                    if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT &&
+                    if ((ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT ||
+                         ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK) &&
                         ep.getDirection() == UsbConstants.USB_DIR_IN) {
                         list.add(intf);
                         break;
@@ -258,6 +276,37 @@ public class UsbHidControllerBridge {
         scanAndConnect(activity, false);
     }
 
+    private static int sPermReqCounter = 100;
+
+    private static void requestUsbPermOnUiThread(final Activity activity, final UsbManager mgr, final UsbDevice dev) {
+        sStatusText = "等待确认 USB 权限: " + safeDevLabel(dev);
+        Log.i(TAG, String.format("Requesting USB permission for %04X:%04X (%s)",
+                dev.getVendorId(), dev.getProductId(), safeDevLabel(dev)));
+        Runnable r = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                    if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+                    Intent piIntent = new Intent(ACTION_USB_PERM);
+                    piIntent.setPackage(activity.getPackageName());
+                    int reqCode = ++sPermReqCounter;
+                    PendingIntent pi = PendingIntent.getBroadcast(
+                            activity.getApplicationContext(), reqCode, piIntent, flags);
+                    mgr.requestPermission(dev, pi);
+                } catch (Throwable t) {
+                    sStatusText = "请求 USB 权限异常: " + t.getMessage();
+                    Log.w(TAG, "requestPermission err: " + t.getMessage());
+                }
+            }
+        };
+        try {
+            activity.runOnUiThread(r);
+        } catch (Throwable t) {
+            r.run();
+        }
+    }
+
     private static void scanAndConnect(final Activity activity, boolean knownOnly) {
         try {
             UsbManager mgr = (UsbManager) activity.getSystemService(Context.USB_SERVICE);
@@ -266,34 +315,64 @@ public class UsbHidControllerBridge {
                 return;
             }
             HashMap<String, UsbDevice> map = mgr.getDeviceList();
-            if (map == null || map.isEmpty()) {
-                if (!knownOnly) sStatusText = "未检测到已接入的 USB 手台";
+            List<UsbDevice> allDevs = new ArrayList<UsbDevice>();
+            if (map != null) allDevs.addAll(map.values());
+
+            // Fallback: check Activity launch/attach intent EXTRA_DEVICE
+            try {
+                Intent actIntent = activity.getIntent();
+                if (actIntent != null) {
+                    UsbDevice extraDev = actIntent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                    if (extraDev != null) {
+                        boolean dup = false;
+                        for (int i = 0; i < allDevs.size(); i++) {
+                            if (allDevs.get(i).getDeviceId() == extraDev.getDeviceId()) { dup = true; break; }
+                        }
+                        if (!dup) allDevs.add(extraDev);
+                    }
+                }
+            } catch (Throwable ignored) {}
+
+            Log.i(TAG, "scanAndConnect(knownOnly=" + knownOnly + "): found " + allDevs.size() + " USB device(s)");
+            if (allDevs.isEmpty()) {
+                if (!knownOnly) sStatusText = "未检测到 USB 设备 (请检查 OTG 线/供电，或重插手台)";
                 return;
             }
+
             UsbDevice chosen = null;
-            for (UsbDevice d : map.values()) {
-                if (findHidInterface(d) == null) continue;
-                if (isKnownArcadeController(d)) {
+            UsbDevice fallbackNonHub = null;
+            for (int i = 0; i < allDevs.size(); i++) {
+                UsbDevice d = allDevs.get(i);
+                boolean hasHid = (findHidInterface(d) != null);
+                boolean known = isKnownArcadeController(d);
+                Log.i(TAG, String.format("  USB[%d]: %04X:%04X name=%s cls=%d intfs=%d hid=%b known=%b perm=%b",
+                        i, d.getVendorId(), d.getProductId(), safeDevLabel(d),
+                        d.getDeviceClass(), d.getInterfaceCount(), hasHid, known, mgr.hasPermission(d)));
+                if (known && hasHid) {
                     chosen = d;
                     break;
                 }
-                if (!knownOnly && chosen == null) {
+                if (known && chosen == null) {
                     chosen = d;
                 }
+                if (!knownOnly && hasHid && chosen == null) {
+                    chosen = d;
+                }
+                if (!knownOnly && d.getDeviceClass() != UsbConstants.USB_CLASS_HUB && fallbackNonHub == null) {
+                    fallbackNonHub = d;
+                }
+            }
+            if (chosen == null && !knownOnly) {
+                chosen = fallbackNonHub;
             }
             if (chosen == null) {
-                if (!knownOnly) sStatusText = "未发现可用 USB HID 手台设备";
+                if (!knownOnly) sStatusText = "仅检测到 USB Hub，未发现手台设备 (请检查手台供电/模式)";
                 return;
             }
             if (mgr.hasPermission(chosen)) {
                 openAndStartDevice(activity, chosen);
             } else {
-                sStatusText = "等待确认 USB 权限: " + safeDevLabel(chosen);
-                int flags = (Build.VERSION.SDK_INT >= 31) ? PendingIntent.FLAG_MUTABLE : 0;
-                Intent piIntent = new Intent(ACTION_USB_PERM);
-                piIntent.setPackage(activity.getPackageName());
-                PendingIntent pi = PendingIntent.getBroadcast(activity, 0, piIntent, flags);
-                mgr.requestPermission(chosen, pi);
+                requestUsbPermOnUiThread(activity, mgr, chosen);
             }
         } catch (Throwable t) {
             sStatusText = "USB 扫描异常: " + t.getMessage();
@@ -826,8 +905,10 @@ public class UsbHidControllerBridge {
             StringBuilder sb = new StringBuilder();
             for (UsbDevice d : map.values()) {
                 if (sb.length() > 0) sb.append(" | ");
-                sb.append(String.format("%04X:%04X %s (%d口)",
-                        d.getVendorId(), d.getProductId(), safeDevLabel(d), d.getInterfaceCount()));
+                boolean perm = mgr.hasPermission(d);
+                sb.append(String.format("%04X:%04X %s (%d口,%s)",
+                        d.getVendorId(), d.getProductId(), safeDevLabel(d), d.getInterfaceCount(),
+                        perm ? "已授权" : "未授权"));
             }
             return sb.toString();
         } catch (Throwable t) {
@@ -861,11 +942,7 @@ public class UsbHidControllerBridge {
                 sPendingRawVid = target.getVendorId();
                 sPendingRawPid = target.getProductId();
                 sPendingRawIntf = idx;
-                int flags = (Build.VERSION.SDK_INT >= 31) ? PendingIntent.FLAG_MUTABLE : 0;
-                Intent piIntent = new Intent(ACTION_USB_PERM);
-                piIntent.setPackage(activity.getPackageName());
-                PendingIntent pi = PendingIntent.getBroadcast(activity, 1, piIntent, flags);
-                mgr.requestPermission(target, pi);
+                requestUsbPermOnUiThread(activity, mgr, target);
                 return false;
             }
         } catch (Throwable t) {

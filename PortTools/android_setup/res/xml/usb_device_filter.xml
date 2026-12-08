@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Yuancon ONGEKI / ONGEKI Lite (0xAABB:0xCCD0) -->
+    <usb-device vendor-id="43707" product-id="52432" />
+    <!-- Yuancon (VID 0x1973) -->
+    <usb-device vendor-id="6515" />
+    <!-- DJDAO / Gamo2 ONTROLLER (0x0E8F:0x1218, 0x1CCF:0x2333) -->
+    <usb-device vendor-id="3727" product-id="4632" />
+    <usb-device vendor-id="7375" product-id="9011" />
+    <!-- SEGA IO4 / mu3io-simgeki (0x0CA3:0x0021) -->
+    <usb-device vendor-id="3235" product-id="33" />
+</resources>

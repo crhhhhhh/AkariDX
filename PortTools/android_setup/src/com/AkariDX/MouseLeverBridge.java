@@ -147,9 +147,32 @@ public class MouseLeverBridge {
         return false;
     }
 
+    private static void inspectTrackballMotion(MotionEvent ev) {
+        if (ev == null) return;
+        float dx = 0.0f;
+        int hist = ev.getHistorySize();
+        for (int i = 0; i < hist; i++) {
+            dx += ev.getHistoricalX(i);
+        }
+        dx += ev.getX();
+        if (dx != 0.0f) {
+            // Android Trackball X is normalized roughly -1..+1 per detent; scale to match mouse dx
+            synchronized (LOCK) {
+                sAccumDeltaX += dx * 48.0f;
+                sEventCount++;
+            }
+        }
+    }
+
     private static void inspectGenericMotion(MotionEvent ev) {
         if (ev == null) return;
         int src = ev.getSource();
+
+        // 0. Trackball / Relative-X-only HID device (composite KB+Mouse without BTN_LEFT!)
+        if ((src & InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL) {
+            inspectTrackballMotion(ev);
+            return;
+        }
 
         // 1. USB / Bluetooth HID Mouse or Simulated KB+Mouse Arcade Controller
         boolean isMouse =
@@ -198,13 +221,18 @@ public class MouseLeverBridge {
             return;
         }
 
-        // 2. Optional HID Joystick / Gamepad axis fallback (if controller has a gamepad mode)
-        if ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK &&
-                ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+        // 2. Optional HID Joystick / Gamepad / Rotary Encoder axis fallback
+        boolean isJoy = (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                        (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+        if (isJoy && ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
             float ax = ev.getAxisValue(MotionEvent.AXIS_X);
             if (Math.abs(ax) < 0.001f) {
                 float rx = ev.getAxisValue(MotionEvent.AXIS_Z);
                 if (Math.abs(rx) > 0.001f) ax = rx;
+            }
+            if (Math.abs(ax) < 0.001f) {
+                float rrx = ev.getAxisValue(MotionEvent.AXIS_RX);
+                if (Math.abs(rrx) > 0.001f) ax = rrx;
             }
             synchronized (LOCK) {
                 sJoystickX = ax;
@@ -212,6 +240,54 @@ public class MouseLeverBridge {
                 sLastJoystickMs = System.currentTimeMillis();
                 sEventCount++;
             }
+            return;
+        }
+
+        // 3. Catch-all for any non-touchstep AXIS_RELATIVE_X / AXIS_SCROLL (e.g. rotary/custom HID)
+        if ((src & InputDevice.SOURCE_TOUCHSCREEN) == 0 && Build.VERSION.SDK_INT >= 24) {
+            float rdx = ev.getAxisValue(MotionEvent.AXIS_RELATIVE_X);
+            if (rdx == 0.0f) rdx = ev.getAxisValue(MotionEvent.AXIS_SCROLL) * 24.0f;
+            if (rdx != 0.0f) {
+                synchronized (LOCK) {
+                    sAccumDeltaX += rdx;
+                    sEventCount++;
+                }
+            }
+        }
+    }
+
+    public static String getExternalInputSummary() {
+        try {
+            int[] ids = InputDevice.getDeviceIds();
+            if (ids == null || ids.length == 0) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ids.length; i++) {
+                InputDevice dev = InputDevice.getDevice(ids[i]);
+                if (dev == null || dev.isVirtual()) continue;
+                int vid = dev.getVendorId();
+                int pid = dev.getProductId();
+                if (vid == 0 && pid == 0) continue;
+                int src = dev.getSources();
+                boolean interesting =
+                        (src & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD ||
+                        (src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ||
+                        (src & InputDevice.SOURCE_MOUSE_RELATIVE) == InputDevice.SOURCE_MOUSE_RELATIVE ||
+                        (src & InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL ||
+                        (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                        (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+                if (!interesting) continue;
+                if (sb.length() > 0) sb.append(" | ");
+                StringBuilder tags = new StringBuilder();
+                if ((src & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD) tags.append("KB");
+                if ((src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) tags.append(tags.length() > 0 ? "+MS" : "MS");
+                if ((src & InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL) tags.append(tags.length() > 0 ? "+TB" : "TB");
+                if ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) tags.append(tags.length() > 0 ? "+JOY" : "JOY");
+                int axisCnt = (dev.getMotionRanges() != null) ? dev.getMotionRanges().size() : 0;
+                sb.append(String.format("%04X:%04X[%s,%d轴]", vid, pid, tags.toString(), axisCnt));
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
         }
     }
 
@@ -279,6 +355,7 @@ public class MouseLeverBridge {
 
         @Override
         public boolean dispatchTrackballEvent(MotionEvent event) {
+            inspectTrackballMotion(event);
             return mBase.dispatchTrackballEvent(event);
         }
 
