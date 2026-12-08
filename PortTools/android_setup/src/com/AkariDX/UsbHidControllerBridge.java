@@ -940,6 +940,77 @@ public class UsbHidControllerBridge {
         boolean hasRel;
         boolean hasAbs;
         String name;
+        int absCode = -1;
+        int absMin = 0;
+        int absMax = 0;
+    }
+
+    private static void probeRootAbsRange(RootEvNode node) {
+        if (node == null || !node.hasAbs || !node.path.matches("/dev/input/event[0-9]+")) return;
+        Process proc = null;
+        try {
+            proc = spawnSuProcess("getevent -p " + node.path);
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(proc.getInputStream()));
+            String line;
+            boolean inAbs = false;
+            while ((line = br.readLine()) != null) {
+                String t = line.trim();
+                if (t.startsWith("ABS ")) {
+                    inAbs = true;
+                    // First ABS entry may appear on the same line: "ABS (0003): 0000 : value ..., min 0, max 32767, ..."
+                    int colonIdx = t.indexOf(':');
+                    if (colonIdx > 0 && parseAbsLine(t.substring(colonIdx + 1).trim(), node)) break;
+                    continue;
+                }
+                if (inAbs) {
+                    if (t.length() == 0 || (!t.startsWith("0") && t.indexOf("min ") < 0)) {
+                        if (t.startsWith("KEY ") || t.startsWith("REL ") || t.startsWith("MSC ") || t.startsWith("LED "))
+                            inAbs = false;
+                        continue;
+                    }
+                    if (parseAbsLine(t, node)) break;
+                }
+            }
+            proc.waitFor();
+            Log.i(TAG, String.format("Root ABS range for %s: code=%d min=%d max=%d",
+                    node.path, node.absCode, node.absMin, node.absMax));
+        } catch (Throwable t) {
+            Log.w(TAG, "probeRootAbsRange err: " + t.getMessage());
+        } finally {
+            if (proc != null) {
+                try { proc.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static boolean parseAbsLine(String s, RootEvNode node) {
+        // Format: "0000  : value 16384, min 0, max 32767, fuzz 0, flat 0, resolution 0"
+        int cIdx = s.indexOf(':');
+        if (cIdx <= 0) return false;
+        int minIdx = s.indexOf("min ");
+        int maxIdx = s.indexOf("max ");
+        if (minIdx < 0 || maxIdx < 0) return false;
+        int code = parseHexSafe(s.substring(0, cIdx).trim());
+        int minV = parseLeadingInt(s.substring(minIdx + 4));
+        int maxV = parseLeadingInt(s.substring(maxIdx + 4));
+        if (maxV > minV) {
+            node.absCode = code;
+            node.absMin = minV;
+            node.absMax = maxV;
+            return true;
+        }
+        return false;
+    }
+
+    private static int parseLeadingInt(String s) {
+        if (s == null) return 0;
+        s = s.trim();
+        int i = 0;
+        if (i < s.length() && (s.charAt(i) == '-' || s.charAt(i) == '+')) i++;
+        while (i < s.length() && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
+        if (i == 0) return 0;
+        try { return Integer.parseInt(s.substring(0, i)); } catch (Throwable t) { return 0; }
     }
 
     private static int parseHexSafe(String s) {
@@ -1161,6 +1232,7 @@ public class UsbHidControllerBridge {
             final RootEvNode node = targets.get(i);
             // Validate path strictly (/dev/input/eventN) before passing to su
             if (!node.path.matches("/dev/input/event[0-9]+")) continue;
+            if (node.hasAbs) probeRootAbsRange(node);
             try {
                 final Process proc = spawnSuProcess("cat " + node.path);
                 sRootProcs.add(proc);
@@ -1198,8 +1270,10 @@ public class UsbHidControllerBridge {
         int typeOff = (frameSize == 24) ? 16 : 8;
         int codeOff = (frameSize == 24) ? 18 : 10;
         int valOff  = (frameSize == 24) ? 20 : 12;
-        int absMin = 0;
-        int absMax = 255;
+        int targetAbsCode = node.absCode;
+        int absMin = (node.absMax > node.absMin) ? node.absMin : Integer.MAX_VALUE;
+        int absMax = (node.absMax > node.absMin) ? node.absMax : Integer.MIN_VALUE;
+        int loggedEvents = 0;
 
         try {
             while (sRunning) {
@@ -1216,8 +1290,14 @@ public class UsbHidControllerBridge {
                         | ((buf[valOff + 2] & 0xFF) << 16)
                         | ((buf[valOff + 3] & 0xFF) << 24);
 
+                if (type != 0 && loggedEvents < 6) {
+                    loggedEvents++;
+                    Log.i(TAG, String.format("RootEv %s: type=%d code=%d val=%d (absCode=%d [%d..%d])",
+                            node.path, type, code, val, targetAbsCode, absMin, absMax));
+                }
+
                 if (type == 2) { // EV_REL
-                    if (code == 0 || code == 7) { // REL_X or REL_DIAL
+                    if (code == 0 || code == 1 || code == 7) { // REL_X / REL_Y / REL_DIAL
                         if (val != 0) {
                             synchronized (LOCK) {
                                 sHasAbsLever = false;
@@ -1226,17 +1306,27 @@ public class UsbHidControllerBridge {
                             sPacketCount++;
                         }
                     }
-                } else if (type == 3) { // EV_ABS
-                    if (code == 0 || code == 2) { // ABS_X or ABS_Z
-                        if (val < absMin) absMin = val;
-                        if (val > absMax) absMax = val;
-                        float span = (float) Math.max(1, absMax - absMin);
-                        float norm = ((float) (val - absMin) / span) * 2.0f - 1.0f;
-                        if (norm < -1.0f) norm = -1.0f;
-                        if (norm > 1.0f) norm = 1.0f;
-                        synchronized (LOCK) {
-                            sHasAbsLever = true;
-                            sAbsLeverNorm = norm;
+                } else if (type == 3) { // EV_ABS (supports any lever axis code: ABS_X/Y/Z/RX/WHEEL/MT_X!)
+                    if (targetAbsCode < 0) {
+                        targetAbsCode = code;
+                    }
+                    if (code == targetAbsCode) {
+                        if (absMin == Integer.MAX_VALUE) {
+                            absMin = val;
+                            absMax = val;
+                        } else {
+                            if (val < absMin) absMin = val;
+                            if (val > absMax) absMax = val;
+                        }
+                        int span = absMax - absMin;
+                        if (span > 0) {
+                            float norm = ((float) (val - absMin) / (float) span) * 2.0f - 1.0f;
+                            if (norm < -1.0f) norm = -1.0f;
+                            if (norm > 1.0f) norm = 1.0f;
+                            synchronized (LOCK) {
+                                sHasAbsLever = true;
+                                sAbsLeverNorm = norm;
+                            }
                         }
                         sPacketCount++;
                     }

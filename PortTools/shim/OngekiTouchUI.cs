@@ -166,6 +166,8 @@ namespace OngekiAndroidShim
         private float _liveTestLever = 0f;
         private short _prevDllLeverRaw = 0;
         private bool _hasPrevDllLever = false;
+        private short _prevTestDllLeverRaw = 0;
+        private bool _hasPrevTestDllLever = false;
         private Texture2D _texInputBox;
         private Texture2D _texHeaderGrad;
         private Texture2D _texModalBanner;
@@ -1879,9 +1881,28 @@ namespace OngekiAndroidShim
 
                 if (ControllerDllManager.HasLeverOutput)
                 {
-                    float dllNorm = (float)ControllerDllManager.LastLeverRaw / 32767.0f;
-                    lev = Mathf.Clamp(dllNorm * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                    short curTestRaw = ControllerDllManager.LastLeverRaw;
+                    if (!_hasPrevTestDllLever)
+                    {
+                        _prevTestDllLeverRaw = curTestRaw;
+                        _hasPrevTestDllLever = true;
+                        if (curTestRaw != 0)
+                        {
+                            float dllNorm0 = (float)curTestRaw / 32767.0f;
+                            lev = Mathf.Clamp(dllNorm0 * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                        }
+                    }
+                    else if (curTestRaw != _prevTestDllLeverRaw)
+                    {
+                        _prevTestDllLeverRaw = curTestRaw;
+                        float dllNorm = (float)curTestRaw / 32767.0f;
+                        lev = Mathf.Clamp(dllNorm * OngekiSettings.LeverSensitivity * sign, -1.0f, 1.0f);
+                    }
                 }
+            }
+            else
+            {
+                _hasPrevTestDllLever = false;
             }
 
             if (_mouseBridge != null && OngekiSettings.MouseLeverEnabled)
