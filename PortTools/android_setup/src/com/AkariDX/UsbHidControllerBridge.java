@@ -53,6 +53,8 @@ public class UsbHidControllerBridge {
     private static UsbDeviceConnection sConn = null;
     private static final List<UsbInterface> sClaimedIntfs = new ArrayList<UsbInterface>();
     private static final List<Thread> sReaderThreads = new ArrayList<Thread>();
+    private static final List<Process> sRootProcs = new ArrayList<Process>();
+    private static volatile boolean sRootConnected = false;
 
     // Raw USB pass-through handle for C# Controller DLL drivers (supports Vendor-Specific / CDC / custom HID!)
     private static final Object RAW_LOCK = new Object();
@@ -499,9 +501,23 @@ public class UsbHidControllerBridge {
     public static void disconnect() {
         sRunning = false;
         sConnected = false;
+        sRootConnected = false;
         sCurrentDev = null;
         sConnectedVid = 0;
         sConnectedPid = 0;
+
+        List<Process> procs = new ArrayList<Process>(sRootProcs);
+        sRootProcs.clear();
+        for (int i = 0; i < procs.size(); i++) {
+            try {
+                Process p = procs.get(i);
+                if (p != null) {
+                    p.destroy();
+                    if (Build.VERSION.SDK_INT >= 26) p.destroyForcibly();
+                }
+            } catch (Throwable ignored) {}
+        }
+
         List<Thread> threads = new ArrayList<Thread>(sReaderThreads);
         sReaderThreads.clear();
         for (int i = 0; i < threads.size(); i++) {
@@ -892,6 +908,369 @@ public class UsbHidControllerBridge {
 
     public static int getConnectedPid() {
         return sConnectedPid;
+    }
+
+    public static boolean isRootConnected() {
+        return sRootConnected;
+    }
+
+    // ---- Optional Root Mode (/dev/input/event* direct reader for Boot-HID KB+Mouse controllers like Yuancon Lite) ----
+    // Only invoked when the user explicitly enables Root Mode in Settings on a rooted device.
+    // Non-rooted devices receive a clear message guiding them to Controller DLL mode.
+
+    private static final String ROOT_PROBE_CMD =
+            "echo UID=$(id -u); echo ARCH=$(uname -m); " +
+            "for d in /sys/class/input/event*; do " +
+            "[ -d \"$d/device/id\" ] || continue; " +
+            "ev=${d##*/}; " +
+            "bus=$(cat \"$d/device/id/bustype\" 2>/dev/null); " +
+            "vid=$(cat \"$d/device/id/vendor\" 2>/dev/null); " +
+            "pid=$(cat \"$d/device/id/product\" 2>/dev/null); " +
+            "rel=$(cat \"$d/device/capabilities/rel\" 2>/dev/null); " +
+            "abs=$(cat \"$d/device/capabilities/abs\" 2>/dev/null); " +
+            "name=$(cat \"$d/device/name\" 2>/dev/null | tr '|\\r\\n' '   '); " +
+            "echo \"EV|/dev/input/$ev|$bus|$vid|$pid|$rel|$abs|$name\"; " +
+            "done";
+
+    private static class RootEvNode {
+        String path;
+        int bus;
+        int vid;
+        int pid;
+        boolean hasRel;
+        boolean hasAbs;
+        String name;
+    }
+
+    private static int parseHexSafe(String s) {
+        if (s == null) return 0;
+        s = s.trim();
+        if (s.length() == 0) return 0;
+        try { return Integer.parseInt(s, 16); } catch (Throwable t) { return 0; }
+    }
+
+    private static boolean isNonZeroHexMask(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= '1' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) return true;
+        }
+        return false;
+    }
+
+    private static boolean isKnownVidPidOrName(int vid, int pid, String name) {
+        if (vid == 0xAABB && pid == 0xCCD0) return true;
+        if (vid == 0x1973) return true;
+        if (vid == 0x0E8F && pid == 0x1218) return true;
+        if (vid == 0x1CCF && pid == 0x2333) return true;
+        if (vid == 0x0CA3 && pid == 0x0021) return true;
+        if (name != null) {
+            String lp = name.toLowerCase();
+            if (lp.contains("yuancon") || lp.contains("ongeki") || lp.contains("ontroller") || lp.contains("geki"))
+                return true;
+        }
+        return false;
+    }
+
+    private static List<String> runSuProbeLines() {
+        List<String> lines = new ArrayList<String>();
+        Process proc = null;
+        try {
+            proc = Runtime.getRuntime().exec(new String[]{"su", "-c", ROOT_PROBE_CMD});
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(proc.getInputStream()));
+            String line;
+            while ((line = br.readLine()) != null) {
+                lines.add(line);
+            }
+            proc.waitFor();
+        } catch (Throwable t) {
+            Log.w(TAG, "Root su probe failed: " + t.getMessage());
+        } finally {
+            if (proc != null) {
+                try { proc.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+        return lines;
+    }
+
+    public static String getRootEvdevSummary() {
+        List<String> lines = runSuProbeLines();
+        boolean isRoot = false;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            String ln = lines.get(i);
+            if (ln.equals("UID=0")) isRoot = true;
+            else if (ln.startsWith("EV|")) {
+                String[] p = ln.split("\\|", -1);
+                if (p.length >= 8) {
+                    int bus = parseHexSafe(p[2]);
+                    int vid = parseHexSafe(p[3]);
+                    int pid = parseHexSafe(p[4]);
+                    if (bus == 3 || isKnownVidPidOrName(vid, pid, p[7])) {
+                        if (sb.length() > 0) sb.append(" | ");
+                        sb.append(String.format("%s %04X:%04X%s%s",
+                                p[1].replace("/dev/input/", ""),
+                                vid, pid,
+                                isNonZeroHexMask(p[5]) ? "[REL]" : "",
+                                isNonZeroHexMask(p[6]) ? "[ABS]" : ""));
+                    }
+                }
+            }
+        }
+        if (!isRoot) return "无 Root 权限";
+        return sb.length() > 0 ? sb.toString() : "Root 正常，未发现 USB 输入节点";
+    }
+
+    public static void connectRootEvdev(final Activity activity) {
+        if (activity != null) sActivity = activity;
+        disconnect();
+        sStatusText = "正在请求 Root 权限并扫描键鼠手台...";
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                connectRootEvdevSync();
+            }
+        }, "AkariRootProbe");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private static void connectRootEvdevSync() {
+        List<String> lines = runSuProbeLines();
+        boolean isRoot = false;
+        int evSize = 24; // default 64-bit ARM64 Linux struct input_event
+        List<RootEvNode> knownNodes = new ArrayList<RootEvNode>();
+        List<RootEvNode> usbNodes = new ArrayList<RootEvNode>();
+
+        for (int i = 0; i < lines.size(); i++) {
+            String ln = lines.get(i);
+            if (ln.equals("UID=0")) {
+                isRoot = true;
+            } else if (ln.startsWith("ARCH=")) {
+                String arch = ln.substring(5).trim().toLowerCase();
+                evSize = (arch.contains("64")) ? 24 : 16;
+            } else if (ln.startsWith("EV|")) {
+                String[] p = ln.split("\\|", -1);
+                if (p.length >= 8) {
+                    RootEvNode n = new RootEvNode();
+                    n.path = p[1].trim();
+                    n.bus = parseHexSafe(p[2]);
+                    n.vid = parseHexSafe(p[3]);
+                    n.pid = parseHexSafe(p[4]);
+                    n.hasRel = isNonZeroHexMask(p[5]);
+                    n.hasAbs = isNonZeroHexMask(p[6]);
+                    n.name = p[7].trim();
+                    if (isKnownVidPidOrName(n.vid, n.pid, n.name)) {
+                        knownNodes.add(n);
+                    } else if (n.bus == 3 && n.vid != 0) {
+                        // Ignore USB audio headset buttons unless no other device exists
+                        String lnName = n.name.toLowerCase();
+                        if (!lnName.contains("headset") && !lnName.contains("audio") && !lnName.contains("consumer")) {
+                            usbNodes.add(n);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!isRoot) {
+            sStatusText = "无 Root 权限，键鼠手台请使用下方「手台驱动 DLL」模式";
+            Log.w(TAG, "Root evdev connect aborted: no su/root access");
+            return;
+        }
+
+        List<RootEvNode> targets = !knownNodes.isEmpty() ? knownNodes : usbNodes;
+        if (targets.isEmpty()) {
+            sStatusText = "Root 已就绪，但未检测到外接 USB 键鼠手台 (请检查 OTG 线/供电)";
+            Log.i(TAG, "Root probe OK (evSize=" + evSize + "), but 0 external USB input nodes found");
+            return;
+        }
+
+        sRunning = true;
+        sPacketCount = 0;
+        sConnectedVid = targets.get(0).vid;
+        sConnectedPid = targets.get(0).pid;
+        sDeviceName = targets.get(0).name.length() > 0
+                ? targets.get(0).name
+                : String.format("USB %04X:%04X", sConnectedVid, sConnectedPid);
+
+        int started = 0;
+        final int frameSize = evSize;
+        for (int i = 0; i < targets.size() && started < 4; i++) {
+            final RootEvNode node = targets.get(i);
+            // Validate path strictly (/dev/input/eventN) before passing to su
+            if (!node.path.matches("/dev/input/event[0-9]+")) continue;
+            try {
+                final Process proc = Runtime.getRuntime().exec(new String[]{"su", "-c", "cat " + node.path});
+                sRootProcs.add(proc);
+                Thread th = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+                        readRootEvdevLoop(proc.getInputStream(), frameSize, node);
+                    }
+                }, "AkariRootEv-" + node.path);
+                th.setDaemon(true);
+                th.start();
+                sReaderThreads.add(th);
+                started++;
+                Log.i(TAG, String.format("Root evdev reader started: %s (%04X:%04X rel=%b abs=%b name=%s)",
+                        node.path, node.vid, node.pid, node.hasRel, node.hasAbs, node.name));
+            } catch (Throwable t) {
+                Log.w(TAG, "Failed to open root evdev " + node.path + ": " + t.getMessage());
+            }
+        }
+
+        if (started == 0) {
+            disconnect();
+            sStatusText = "Root 打开输入节点失败";
+            return;
+        }
+
+        sConnected = true;
+        sRootConnected = true;
+        sStatusText = "Root 直读: " + sDeviceName + " (" + started + "口)";
+    }
+
+    private static void readRootEvdevLoop(java.io.InputStream in, int frameSize, RootEvNode node) {
+        byte[] buf = new byte[frameSize];
+        int typeOff = (frameSize == 24) ? 16 : 8;
+        int codeOff = (frameSize == 24) ? 18 : 10;
+        int valOff  = (frameSize == 24) ? 20 : 12;
+        int absMin = 0;
+        int absMax = 255;
+
+        try {
+            while (sRunning) {
+                int got = 0;
+                while (got < frameSize) {
+                    int n = in.read(buf, got, frameSize - got);
+                    if (n <= 0) return;
+                    got += n;
+                }
+                int type = (buf[typeOff] & 0xFF) | ((buf[typeOff + 1] & 0xFF) << 8);
+                int code = (buf[codeOff] & 0xFF) | ((buf[codeOff + 1] & 0xFF) << 8);
+                int val  = (buf[valOff] & 0xFF)
+                        | ((buf[valOff + 1] & 0xFF) << 8)
+                        | ((buf[valOff + 2] & 0xFF) << 16)
+                        | ((buf[valOff + 3] & 0xFF) << 24);
+
+                if (type == 2) { // EV_REL
+                    if (code == 0 || code == 7) { // REL_X or REL_DIAL
+                        if (val != 0) {
+                            synchronized (LOCK) {
+                                sHasAbsLever = false;
+                                sAccumDeltaX += (float) val;
+                            }
+                            sPacketCount++;
+                        }
+                    }
+                } else if (type == 3) { // EV_ABS
+                    if (code == 0 || code == 2) { // ABS_X or ABS_Z
+                        if (val < absMin) absMin = val;
+                        if (val > absMax) absMax = val;
+                        float span = (float) Math.max(1, absMax - absMin);
+                        float norm = ((float) (val - absMin) / span) * 2.0f - 1.0f;
+                        if (norm < -1.0f) norm = -1.0f;
+                        if (norm > 1.0f) norm = 1.0f;
+                        synchronized (LOCK) {
+                            sHasAbsLever = true;
+                            sAbsLeverNorm = norm;
+                        }
+                        sPacketCount++;
+                    }
+                } else if (type == 1) { // EV_KEY
+                    int uk = linuxKeyToUnityKey(code);
+                    if (uk > 0 && uk < 512) {
+                        boolean down = (val != 0);
+                        if (down && !sUnityKeys[uk]) sLastPressedUnityKey = uk;
+                        sUnityKeys[uk] = down;
+                        sPacketCount++;
+                    } else if (code >= 0x120 && code <= 0x13F) {
+                        int bit = 1 << (code - 0x120);
+                        synchronized (LOCK) {
+                            if (val != 0) sGamepadButtonMask |= bit;
+                            else sGamepadButtonMask &= ~bit;
+                        }
+                        sPacketCount++;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int linuxKeyToUnityKey(int code) {
+        switch (code) {
+            case 1: return 27;   // KEY_ESC
+            case 2: return 49;   // 1
+            case 3: return 50;   // 2
+            case 4: return 51;   // 3
+            case 5: return 52;   // 4
+            case 6: return 53;   // 5
+            case 7: return 54;   // 6
+            case 8: return 55;   // 7
+            case 9: return 56;   // 8
+            case 10: return 57;  // 9
+            case 11: return 48;  // 0
+            case 12: return 45;  // -
+            case 13: return 61;  // =
+            case 14: return 8;   // Backspace
+            case 15: return 9;   // Tab
+            case 16: return 113; // Q
+            case 17: return 119; // W
+            case 18: return 101; // E
+            case 19: return 114; // R
+            case 20: return 116; // T
+            case 21: return 121; // Y
+            case 22: return 117; // U
+            case 23: return 105; // I
+            case 24: return 111; // O
+            case 25: return 112; // P
+            case 26: return 91;  // [
+            case 27: return 93;  // ]
+            case 28: return 13;  // Enter
+            case 29: return 306; // LeftControl
+            case 30: return 97;  // A
+            case 31: return 115; // S
+            case 32: return 100; // D
+            case 33: return 102; // F
+            case 34: return 103; // G
+            case 35: return 104; // H
+            case 36: return 106; // J
+            case 37: return 107; // K
+            case 38: return 108; // L
+            case 39: return 59;  // ;
+            case 40: return 39;  // '
+            case 41: return 96;  // `
+            case 42: return 304; // LeftShift
+            case 43: return 92;  // \
+            case 44: return 122; // Z
+            case 45: return 120; // X
+            case 46: return 99;  // C
+            case 47: return 118; // V
+            case 48: return 98;  // B
+            case 49: return 110; // N
+            case 50: return 109; // M
+            case 51: return 44;  // ,
+            case 52: return 46;  // .
+            case 53: return 47;  // /
+            case 54: return 303; // RightShift
+            case 56: return 308; // LeftAlt
+            case 57: return 32;  // Space
+            case 59: return 282; // F1
+            case 60: return 283; // F2
+            case 61: return 284; // F3
+            case 62: return 285; // F4
+            case 97: return 305; // RightControl
+            case 100: return 307;// RightAlt
+            case 103: return 273;// UpArrow
+            case 105: return 276;// LeftArrow
+            case 106: return 275;// RightArrow
+            case 108: return 274;// DownArrow
+            default: return 0;
+        }
     }
 
     public static String getDeviceSummaryList(Activity activity) {

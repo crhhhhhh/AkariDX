@@ -907,6 +907,7 @@ namespace OngekiAndroidShim
         void OnApplicationQuit()
         {
             SetNfcReaderActive(false);
+            TriggerUsbHidDisconnect();
             ControllerDllManager.Unload();
             CriAudioEngine.ShutdownAllAudio();
         }
@@ -914,6 +915,7 @@ namespace OngekiAndroidShim
         void OnDestroy()
         {
             SetNfcReaderActive(false);
+            TriggerUsbHidDisconnect();
             ControllerDllManager.Unload();
             CriAudioEngine.ShutdownAllAudio();
             Application.logMessageReceived -= OnUnityLog;
@@ -1954,7 +1956,12 @@ namespace OngekiAndroidShim
                     {
                         AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
                         if (act != null)
-                            _usbHidBridge.CallStatic("autoConnectKnown", act);
+                        {
+                            if (OngekiSettings.RootHidEnabled)
+                                _usbHidBridge.CallStatic("connectRootEvdev", act);
+                            else
+                                _usbHidBridge.CallStatic("autoConnectKnown", act);
+                        }
                     }
                 }
                 catch { }
@@ -1972,7 +1979,10 @@ namespace OngekiAndroidShim
                     AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
                     if (act != null)
                     {
-                        _usbHidBridge.CallStatic("manualConnectAny", act);
+                        if (OngekiSettings.RootHidEnabled)
+                            _usbHidBridge.CallStatic("connectRootEvdev", act);
+                        else
+                            _usbHidBridge.CallStatic("manualConnectAny", act);
                         _usbHidStatus = _usbHidBridge.CallStatic<string>("getStatusText") ?? _usbHidStatus;
                         _usbDeviceListText = _usbHidBridge.CallStatic<string>("getDeviceSummaryList", act) ?? "";
                         ShowToast(_usbHidStatus);
@@ -2924,7 +2934,7 @@ namespace OngekiAndroidShim
             // Compute scrollable height per tab
             float totalH = 1200f;
             if (_settingsTab == 0) totalH = 17.5f * (rowH + gap) + 120f;
-            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 19.8f + ControllerDllManager.Entries.Count * 1.15f + (string.IsNullOrEmpty(_usbDeviceListText) ? 0f : 1.4f)) * (rowH + gap) + 160f;
+            else if (_settingsTab == 1) totalH = (KeySlotNames.Length + 22.0f + ControllerDllManager.Entries.Count * 1.15f + (string.IsNullOrEmpty(_usbDeviceListText) ? 0f : 1.4f)) * (rowH + gap) + 160f;
             else if (_settingsTab == 2) totalH = 18.6f * (rowH + gap) + 140f;
             else if (_settingsTab == 3) totalH = 17.8f * (rowH + gap) + 140f;
             else if (_settingsTab == 4) totalH = (17.6f + ModLoader.Entries.Count) * (rowH + gap) + 180f;
@@ -3061,9 +3071,9 @@ namespace OngekiAndroidShim
             else if (_settingsTab == 1)
             {
                 // ---- TAB 1: USB ARCADE CONTROLLER, DLL DRIVER (mu3io), & EXTERNAL KEYBOARD ----
-                // Card 1: USB HID Direct Connect + Live 10-Key & Lever Tester
+                // Card 1: USB HID Direct Connect + Root KB+Mouse Mode + Live 10-Key & Lever Tester
                 bool hasUsbList = !string.IsNullOrEmpty(_usbDeviceListText);
-                float usbCardH = cardPad * 2f + rowH * 0.95f + rowH * 3.80f + (hasUsbList ? rowH * 1.35f : 0f) + gap * 2.4f;
+                float usbCardH = cardPad * 2f + rowH * 0.95f + rowH * 5.65f + (hasUsbList ? rowH * 1.35f : 0f) + gap * 3.1f;
                 DrawCardFrame(0, y, innerW, usbCardH, rowH, "USB 手台直连 & 实时测试", cPink);
                 float ucy = y + cardPad + rowH * 0.95f;
                 GUI.Box(new Rect(cardPad, ucy, cardInnerW, rowH * 0.96f), GUIContent.none, _cachedStatusBadgeStyle);
@@ -3076,7 +3086,31 @@ namespace OngekiAndroidShim
                     _usbHidConnected ? (_usbHidStatus + " (" + _usbHidPackets + ")") : _usbHidStatus, labelStyle);
                 ucy += rowH + gap * 0.55f;
 
-                if (GUI.Button(new Rect(cardPad, ucy, cardInnerW * 0.40f, rowH), "扫描连接", _cachedActionCyanStyle))
+                if (DrawToggleRow(cardPad, ucy, cardInnerW, rowH, "Root 直读键鼠手台 (源 Lite 等)",
+                    OngekiSettings.RootHidEnabled, OngekiSettings.RootHidEnabled ? "已开启" : "已关闭"))
+                {
+                    OngekiSettings.RootHidEnabled = !OngekiSettings.RootHidEnabled;
+                    OngekiSettings.SaveToDisk(false);
+                    if (OngekiSettings.RootHidEnabled)
+                    {
+                        TriggerManualUsbHidConnect();
+                    }
+                    else
+                    {
+                        TriggerUsbHidDisconnect();
+                        ShowToast("已关闭 Root 直读（无 Root 键鼠手台请使用下方 DLL 模式）");
+                    }
+                }
+                ucy += rowH + gap * 0.30f;
+                GUI.Label(new Rect(cardPad, ucy, cardInnerW, rowH * 0.72f),
+                    OngekiSettings.RootHidEnabled
+                        ? "已启用 Root 直读 /dev/input/event*（需在 Magisk/KernelSU 授予 Root）"
+                        : "仅 Root 设备直插键鼠手台（如源 Lite）时开启；无 Root 请用下方 DLL 模式",
+                    subLabelStyle);
+                ucy += rowH * 0.78f + gap * 0.35f;
+
+                if (GUI.Button(new Rect(cardPad, ucy, cardInnerW * 0.40f, rowH),
+                    OngekiSettings.RootHidEnabled ? "Root 扫描直连" : "扫描连接", _cachedActionCyanStyle))
                     TriggerManualUsbHidConnect();
                 if (GUI.Button(new Rect(cardPad + cardInnerW * 0.42f, ucy, cardInnerW * 0.34f, rowH), "查看 USB", bStyle))
                 {
@@ -3087,9 +3121,15 @@ namespace OngekiAndroidShim
                         try { inList = _mouseBridge.CallStatic<string>("getExternalInputSummary") ?? ""; }
                         catch { inList = ""; }
                     }
-                    _usbDeviceListText = string.IsNullOrEmpty(inList)
-                        ? ("USB: " + usbList)
-                        : ("USB: " + usbList + " | 输入设备: " + inList);
+                    string rootList = "";
+                    if (OngekiSettings.RootHidEnabled && _usbHidBridge != null)
+                    {
+                        try { rootList = _usbHidBridge.CallStatic<string>("getRootEvdevSummary") ?? ""; }
+                        catch { rootList = ""; }
+                    }
+                    _usbDeviceListText = "USB: " + usbList;
+                    if (!string.IsNullOrEmpty(inList)) _usbDeviceListText += " | 输入: " + inList;
+                    if (!string.IsNullOrEmpty(rootList)) _usbDeviceListText += " | Root: " + rootList;
                     ShowToast("已刷新 USB 与输入设备列表");
                 }
                 if (GUI.Button(new Rect(cardPad + cardInnerW * 0.78f, ucy, cardInnerW * 0.22f, rowH), "断开", bStyle))

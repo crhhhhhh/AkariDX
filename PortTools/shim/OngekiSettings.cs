@@ -75,6 +75,7 @@ namespace OngekiAndroidShim
         public static bool ControllerDllEnabled = true;
         public static string ControllerDllDirPath = ""; // Empty = default <RootPath>/controllers
         public static string SelectedControllerDll = ""; // Preferred driver filename
+        public static bool RootHidEnabled = false; // Optional Root evdev direct reader for Boot-HID KB+Mouse controllers (Yuancon Lite)
         public static bool BetaNoticeDismissed = false;
         private static int _nativeScreenW = 0;
         private static int _nativeScreenH = 0;
@@ -262,6 +263,7 @@ namespace OngekiAndroidShim
                     else if (k == "ControllerDllEnabled") ControllerDllEnabled = ParseBool(v, ControllerDllEnabled);
                     else if (k == "ControllerDllDirPath") ControllerDllDirPath = v;
                     else if (k == "SelectedControllerDll") SelectedControllerDll = v;
+                    else if (k == "RootHidEnabled") RootHidEnabled = ParseBool(v, RootHidEnabled);
                     else if (k == "BetaNoticeDismissed") BetaNoticeDismissed = ParseBool(v, BetaNoticeDismissed);
                     else if (k == "KeyLeftWall") KeyLeftWall = ParseKey(v, KeyLeftWall);
                     else if (k == "KeyLeft1") KeyLeft1 = ParseKey(v, KeyLeft1);
@@ -958,6 +960,7 @@ namespace OngekiAndroidShim
                 sb.AppendLine("ControllerDllEnabled=" + (ControllerDllEnabled ? "1" : "0"));
                 sb.AppendLine("ControllerDllDirPath=" + (ControllerDllDirPath ?? ""));
                 sb.AppendLine("SelectedControllerDll=" + (SelectedControllerDll ?? ""));
+                sb.AppendLine("RootHidEnabled=" + (RootHidEnabled ? "1" : "0"));
                 sb.AppendLine("BetaNoticeDismissed=" + (BetaNoticeDismissed ? "1" : "0"));
                 sb.AppendLine();
                 sb.AppendLine("[Keyboard]");
